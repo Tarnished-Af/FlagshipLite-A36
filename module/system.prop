@@ -1,0 +1,5 @@
+ro.surface_flinger.supports_background_blur=1
+vendor.display.supports_background_blur=1
+ro.launcher.blur.appLaunch=1
+ro.surface_flinger.has_wide_color_display=true
+ro.surface_flinger.protected_contents=true

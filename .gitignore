@@ -1,0 +1,6 @@
+*.apk
+*.so
+*.zip
+*.tflite
+*.img
+fw_files/

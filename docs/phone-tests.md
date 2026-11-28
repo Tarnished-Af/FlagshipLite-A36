@@ -1,0 +1,30 @@
+# On-Device Phone Test Results (User-Reported)
+
+> **Verification note:** The hardware test results below were **reported by the device owner / maintainer** on physical hardware and were **not re-verified in this build environment**.
+
+## Test Environment (User-Reported)
+- **Device:** Samsung Galaxy A36 5G (`SM-A366E`)
+- **Firmware:** `A366EXXUCDZIF` (One UI 9 / Android 17)
+- **Root / Mount Stack:** `DFRoot` + KernelSU **Hybrid Mount**
+- **Iteration method:** Soft reboot is sufficient when testing changes to `system/lib64/*.so` module-mounted libraries.
+
+## Library Ablation Results (User-Reported)
+
+| Test | Change Tested | Observed Result (User-Reported) | Build Decision |
+| --- | --- | --- | --- |
+| **Test 1 — Graphics / Runtime libs** | Remove `system/lib64/libui.so`, `system/lib64/libgui.so`, or `system/lib64/libandroid_runtime.so` | **Live blur disappears** when any of these three libraries is removed. | **Keep all 3** (`libui.so`, `libgui.so`, `libandroid_runtime.so`) from the upstream `v1.0.7` archive. |
+| **Test 2 — C2PA library** | Remove `system/lib64/libC2paDps.camera.samsung.so` | **Visual Cloud Core (`com.samsung.android.visual.cloudcore`) crashes.** | **Keep** `libC2paDps.camera.samsung.so` from the upstream `v1.0.7` archive. |
+
+## 2026-11-29 (Maintainer On-Device Test — SM-A366E `A366EXXUCDZIF`)
+
+- **Built zip flash:** Passed; the patcher-generated `floating_feature.xml` has the same keys and values as before (only a trailing newline differs).
+- **Features verified:** Blur, AOD, Photo Assist (AI Erase, Move, Object Eraser), AI selection, Now Brief, and natural-language search all work.
+- **Interpreter:** text translation works; live audio translation does not work (not yet investigated; unknown whether it also fails on stock).
+- **Dropped AI-model files:** Verified on `SM-A366E` (`A366EXXUCDZIF`): Object Eraser (stock `v6.3`) and the AI selection tool work as before.
+- **Visual Cloud Core:** No Visual Cloud Core dialog.
+- **Crash buffer:** Only contains the known stock `sem_daemon` message.
+- **Action cold-reboot cycle:** Passed (`SmartSuggestions` disabled then re-enabled, version `7.3.30.7`, no crash).
+
+## Summary
+- All 4 `system/lib64/*.so` libraries (`libui.so`, `libgui.so`, `libandroid_runtime.so`, `libC2paDps.camera.samsung.so`) are **required** for full functionality and remain in `manifest.json` under `upstream`.
+- 34 AI-model files from the upstream archive are not shipped. 30 are byte-identical to stock A366EXXUCDZIF. The other 4 differ from stock: 2 objectremoval files (upstream v6.2; the phone's stock model is v6.3) and 2 ailassomatting files (not present in stock). The phone uses its own models. Verified on SM-A366E (A366EXXUCDZIF): Object Eraser and the AI selection tool work as before.

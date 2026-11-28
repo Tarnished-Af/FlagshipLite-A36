@@ -1,0 +1,328 @@
+{
+  "project": "FlagshipLite-A36",
+  "schema_version": 2,
+  "apkmirror": {
+    "com.samsung.android.app.interpreter": {
+      "apkmirror_filename": null,
+      "variant": "minAPI33 (arm64-v8a) (160-640dpi,65534); exact APKMirror filename unknown (check versionCode 121514000; also in upstream v1.0.7 archive)"
+    },
+    "com.samsung.android.hwresourceshare": {
+      "apkmirror_filename": null,
+      "variant": "minAPI34 (arm64-v8a) (160-640dpi); exact APKMirror filename unknown (check versionCode 190001013; also in upstream v1.0.7 archive)"
+    },
+    "com.samsung.mediasearch": {
+      "apkmirror_filename": null,
+      "variant": "minAPI35 (arm64-v8a) (160-640dpi,65534); exact APKMirror filename unknown (check versionCode 900000011; also in upstream v1.0.7 archive)"
+    },
+    "com.samsung.android.aicore": {
+      "apkmirror_filename": null,
+      "variant": "minAPI33 (arm64-v8a) (160-640dpi,65534); exact APKMirror filename unknown (check versionCode 210957300; also in upstream v1.0.7 archive)"
+    },
+    "com.samsung.android.smartsuggestions": {
+      "apkmirror_filename": null,
+      "variant": "minAPI34 (arm64-v8a) (120-640dpi,65534,65535); exact APKMirror filename unknown (check versionCode 733007000; also in upstream v1.0.7 archive)"
+    },
+    "com.samsung.android.ssco": {
+      "apkmirror_filename": null,
+      "variant": "minAPI33 (noarch / 160dpi); exact APKMirror filename unknown (check versionCode 100001000; also in upstream v1.0.7 archive)"
+    },
+    "com.sec.android.mimage.photoretouching": {
+      "apkmirror_filename": "com.sec.android.mimage.photoretouching_3.9.09.16-390916100_minAPI36(arm64-v8a)(nodpi)_apkmirror.com.apk",
+      "variant": "minAPI36 (arm64-v8a) (nodpi)"
+    },
+    "com.samsung.android.offline.languagemodel": {
+      "apkmirror_filename": "com.samsung.android.offline.languagemodel_4.0.01.19-400119000_minAPI34(arm64-v8a,armeabi-v7a)(nodpi)_apkmirror.com.apk",
+      "variant": "minAPI34 (arm64-v8a,armeabi-v7a) (nodpi)"
+    }
+  },
+  "apks": [
+    {
+      "path": "system/priv-app/BixbyInterpreter/BixbyInterpreter.apk",
+      "package": "com.samsung.android.app.interpreter",
+      "versionName": "1.2.15.14",
+      "versionCode": 121514000,
+      "size": 30078767,
+      "sha256": "e8a9dc63adf81c4f19e86c638bde0ea7cca62a5438cd7d9680bc3648b91078d3",
+      "signing_cert_sha256": "34:DF:0E:7A:9F:1C:F1:89:2E:45:C0:56:B4:97:3C:D8:1C:CF:14:8A:40:50:D1:1A:EA:4A:C5:A6:5F:90:0A:42",
+      "source": "APKMirror",
+      "note": "Byte-identical to upstream v1.0.7 archive; absent from stock A366EXXUCDZIF.",
+      "apksigner_verified": true,
+      "apksigner_schemes": [
+        "v3"
+      ],
+      "module_path": "system/priv-app/BixbyInterpreter/BixbyInterpreter.apk"
+    },
+    {
+      "path": "system/priv-app/HWResourceShare/HWResourceShare.apk",
+      "package": "com.samsung.android.hwresourceshare",
+      "versionName": "1.9.00.13",
+      "versionCode": 190001013,
+      "size": 6698819,
+      "sha256": "669f8b75ee873e88185edeaffcd28444a1a6dd913d919451f6f511bd9e15f325",
+      "signing_cert_sha256": "34:DF:0E:7A:9F:1C:F1:89:2E:45:C0:56:B4:97:3C:D8:1C:CF:14:8A:40:50:D1:1A:EA:4A:C5:A6:5F:90:0A:42",
+      "source": "APKMirror",
+      "note": "Byte-identical to upstream v1.0.7 archive; absent from stock A366EXXUCDZIF.",
+      "apksigner_verified": true,
+      "apksigner_schemes": [
+        "v3"
+      ],
+      "module_path": "system/priv-app/HWResourceShare/HWResourceShare.apk"
+    },
+    {
+      "path": "system/priv-app/MediaSearch/MediaSearch.apk",
+      "package": "com.samsung.mediasearch",
+      "versionName": "9.0.00.11",
+      "versionCode": 900000011,
+      "size": 216178282,
+      "sha256": "c27313210c0e81101a83545e521aa3d3e79dc1d5b9ca27bd96ffb0802214ebc3",
+      "signing_cert_sha256": "34:DF:0E:7A:9F:1C:F1:89:2E:45:C0:56:B4:97:3C:D8:1C:CF:14:8A:40:50:D1:1A:EA:4A:C5:A6:5F:90:0A:42",
+      "source": "APKMirror",
+      "note": "Byte-identical to upstream v1.0.7 archive; absent from stock A366EXXUCDZIF.",
+      "apksigner_verified": true,
+      "apksigner_schemes": [
+        "v3"
+      ],
+      "module_path": "system/priv-app/MediaSearch/MediaSearch.apk"
+    },
+    {
+      "path": "system/priv-app/SamsungAiCore/SamsungAiCore.apk",
+      "package": "com.samsung.android.aicore",
+      "versionName": "2.1.09.57",
+      "versionCode": 210957300,
+      "size": 25168832,
+      "sha256": "8b23504d5ae6e48f3b5a44e035dee99c6996422baa16b5b09b763f455ab2d546",
+      "signing_cert_sha256": "34:DF:0E:7A:9F:1C:F1:89:2E:45:C0:56:B4:97:3C:D8:1C:CF:14:8A:40:50:D1:1A:EA:4A:C5:A6:5F:90:0A:42",
+      "source": "APKMirror",
+      "note": "Byte-identical to upstream v1.0.7 archive; absent from stock A366EXXUCDZIF.",
+      "apksigner_verified": true,
+      "apksigner_schemes": [
+        "v3"
+      ],
+      "module_path": "system/priv-app/SamsungAiCore/SamsungAiCore.apk"
+    },
+    {
+      "path": "system/priv-app/SamsungSmartSuggestions/SamsungSmartSuggestions.apk",
+      "package": "com.samsung.android.smartsuggestions",
+      "versionName": "7.3.30.7",
+      "versionCode": 733007000,
+      "size": 342079664,
+      "sha256": "b9e83520c23a492f03c2973a0505dd27046a1fa45748dacb74c966e9f4ab0da1",
+      "signing_cert_sha256": "34:DF:0E:7A:9F:1C:F1:89:2E:45:C0:56:B4:97:3C:D8:1C:CF:14:8A:40:50:D1:1A:EA:4A:C5:A6:5F:90:0A:42",
+      "source": "APKMirror",
+      "note": "Byte-identical to upstream v1.0.7 archive; overlays stock A366EXXUCDZIF (stock versionName=7.3.21.9, versionCode=732109100).",
+      "apksigner_verified": true,
+      "apksigner_schemes": [
+        "v3"
+      ],
+      "module_path": "system/priv-app/SamsungSmartSuggestions/SamsungSmartSuggestions.apk"
+    },
+    {
+      "path": "system/priv-app/SemanticSearchCore/SemanticSearchCore.apk",
+      "package": "com.samsung.android.ssco",
+      "versionName": "1.0.00.1",
+      "versionCode": 100001000,
+      "size": 54049,
+      "sha256": "1f6c227721706779bc8ff1ef61c96fdf477ed29d0e03562d6bd954c7827b4c2c",
+      "signing_cert_sha256": "34:DF:0E:7A:9F:1C:F1:89:2E:45:C0:56:B4:97:3C:D8:1C:CF:14:8A:40:50:D1:1A:EA:4A:C5:A6:5F:90:0A:42",
+      "source": "APKMirror",
+      "note": "Byte-identical to upstream v1.0.7 archive; absent from stock A366EXXUCDZIF.",
+      "apksigner_verified": true,
+      "apksigner_schemes": [
+        "v3"
+      ],
+      "module_path": "system/priv-app/SemanticSearchCore/SemanticSearchCore.apk"
+    },
+    {
+      "path": "system/priv-app/PhotoEditor_Full/PhotoEditor_Full.apk",
+      "package": "com.sec.android.mimage.photoretouching",
+      "versionName": "3.9.09.16",
+      "versionCode": 390916100,
+      "size": 67202581,
+      "sha256": "0fcf05f0f79c1cea1ca5871d6b22a0b3966c458529e22b37584153f026c39486",
+      "signing_cert_sha256": "34:DF:0E:7A:9F:1C:F1:89:2E:45:C0:56:B4:97:3C:D8:1C:CF:14:8A:40:50:D1:1A:EA:4A:C5:A6:5F:90:0A:42",
+      "source": "APKMirror",
+      "mismatch": "build/ omits system/priv-app/PhotoEditor_Full/ (and build/assets/apks/ is unpopulated); boot-completed.sh expects assets/apks/PhotoEditor_3.9.09.16.apk for /data/app install. Upstream v1.0.7 shipped 3.9.08.16 (390816100, 112490545 B); stock A366EXXUCDZIF ships 3.9.09.8 (390908000, 80374496 B).",
+      "note": "Full APKMirror release 3.9.09.16 supplied separately by the user.",
+      "apksigner_verified": true,
+      "apksigner_schemes": [
+        "v3"
+      ],
+      "module_path": "assets/apks/PhotoEditor_3.9.09.16.apk"
+    },
+    {
+      "path": "system/priv-app/OfflineLanguageModel_stub/OfflineLanguageModel_stub.apk",
+      "package": "com.samsung.android.offline.languagemodel",
+      "versionName": "4.0.01.19",
+      "versionCode": 400119000,
+      "size": 3131134854,
+      "sha256": "56efb95e93b31201447e0348c323e7138962e2e673ada282d4311e4668f889b2",
+      "signing_cert_sha256": "34:DF:0E:7A:9F:1C:F1:89:2E:45:C0:56:B4:97:3C:D8:1C:CF:14:8A:40:50:D1:1A:EA:4A:C5:A6:5F:90:0A:42",
+      "source": "APKMirror",
+      "mismatch": "build/ omits system/priv-app/OfflineLanguageModel_stub/ (and build/assets/apks/ is unpopulated); boot-completed.sh expects assets/apks/OfflineLanguageModel_4.0.01.19.apk for /data/app install. This uploaded APK is the FULL 3.13 GB language model (4.0.01.19 / 400119000), NOT the upstream v1.0.7 stub (1.0.00.38 / 100038000, 4752933 B). Stock A366EXXUCDZIF has no OfflineLanguageModel APK.",
+      "note": "Full APKMirror release 4.0.01.19 supplied separately by the user.",
+      "apksigner_verified": true,
+      "apksigner_schemes": [
+        "v3"
+      ],
+      "module_path": "assets/apks/OfflineLanguageModel_4.0.01.19.apk"
+    }
+  ],
+  "mediasearch_libs": [
+    {
+      "path": "system/priv-app/MediaSearch/lib/arm64/libmediasearch.so",
+      "apk_package": "com.samsung.mediasearch",
+      "apk_entry": "lib/arm64-v8a/libmediasearch.so",
+      "size": 34368,
+      "sha256": "776dc5bffea6eb3dceff4ee26fd534d93f240ba01d0b8642b8e92a75f20518f8",
+      "source": "extracted from MediaSearch APK",
+      "note": "Extracted from lib/arm64-v8a/ inside user-supplied MediaSearch.apk and verified by sha256."
+    },
+    {
+      "path": "system/priv-app/MediaSearch/lib/arm64/libsentencepiece.so",
+      "apk_package": "com.samsung.mediasearch",
+      "apk_entry": "lib/arm64-v8a/libsentencepiece.so",
+      "size": 1979872,
+      "sha256": "6ee5517219e9cd8c65c846a36a60a37159c8568b378dd41d3c41065877fd5573",
+      "source": "extracted from MediaSearch APK",
+      "note": "Extracted from lib/arm64-v8a/ inside user-supplied MediaSearch.apk and verified by sha256."
+    },
+    {
+      "path": "system/priv-app/MediaSearch/lib/arm64/libsse_semantic.so",
+      "apk_package": "com.samsung.mediasearch",
+      "apk_entry": "lib/arm64-v8a/libsse_semantic.so",
+      "size": 2165896,
+      "sha256": "5ac028a84c080f31f0d32c3fb5afb1fe17492548cd67b746466e4ce6e0ea7398",
+      "source": "extracted from MediaSearch APK",
+      "note": "Extracted from lib/arm64-v8a/ inside user-supplied MediaSearch.apk and verified by sha256."
+    },
+    {
+      "path": "system/priv-app/MediaSearch/lib/arm64/libtensorflowlite_jni.so",
+      "apk_package": "com.samsung.mediasearch",
+      "apk_entry": "lib/arm64-v8a/libtensorflowlite_jni.so",
+      "size": 4320472,
+      "sha256": "246a3e0f91308ff27dfd74eea8fe03622303c6bd1d54b5d722f0abe099d2bd57",
+      "source": "extracted from MediaSearch APK",
+      "note": "Extracted from lib/arm64-v8a/ inside user-supplied MediaSearch.apk and verified by sha256."
+    }
+  ],
+  "generated_xmls": [
+    {
+      "path": "system/etc/default-permissions/default-permissions-com.samsung.mediasearch.xml",
+      "generator": "aapt2_dangerous_permissions",
+      "apk_package": "com.samsung.mediasearch",
+      "how": "Generated via aapt2 dump permissions on MediaSearch.apk filtered against AOSP dangerous runtime permissions, formatted as <exceptions><exception><permission fixed=\"false\"/>...</exception></exceptions>.",
+      "source": "generated by build.sh from APK",
+      "upstream_sha256": "ecf5caba68f2aa2c33edd85631fe9028e6a75cbf8bcd96670c552b283c6fb4f8"
+    },
+    {
+      "path": "system/etc/sysconfig/preinstalled-packages-com.samsung.android.aicore.xml",
+      "generator": "preinstalled_packages_template",
+      "apk_package": "com.samsung.android.aicore",
+      "how": "Generated from APK package name via aapt2 dump badging using fixed AOSP <install-in-user-type> FULL+PROFILE sysconfig XML template.",
+      "source": "generated by build.sh from APK",
+      "upstream_sha256": "ac1ec0b544d1501d931b52d0196b4dcc01efd97147b0213e79fa6af16936377a"
+    },
+    {
+      "path": "system/etc/sysconfig/preinstalled-packages-com.samsung.android.app.interpreter.xml",
+      "generator": "preinstalled_packages_template",
+      "apk_package": "com.samsung.android.app.interpreter",
+      "how": "Generated from APK package name via aapt2 dump badging using fixed AOSP <install-in-user-type> FULL+PROFILE sysconfig XML template.",
+      "source": "generated by build.sh from APK",
+      "upstream_sha256": "27ece69cab3c986dbf8515550053f026f11ed54026fb8976a9f728e5b0bcee84"
+    },
+    {
+      "path": "system/etc/sysconfig/preinstalled-packages-com.samsung.mediasearch.xml",
+      "generator": "preinstalled_packages_template",
+      "apk_package": "com.samsung.mediasearch",
+      "how": "Generated from APK package name via aapt2 dump badging using fixed AOSP <install-in-user-type> FULL+PROFILE sysconfig XML template.",
+      "source": "generated by build.sh from APK",
+      "upstream_sha256": "74d22708265217e9e323d2617a75e69013f594586332a81bdc1e6659fdda6cc4"
+    }
+  ],
+  "upstream": [
+    {
+      "path": "system/lib64/libC2paDps.camera.samsung.so",
+      "type": "lib",
+      "size": 10556560,
+      "sha256": "25c8265fa1419ca446fdf52d114a430b870bdb38d8617b3a3215e66941a63d6e",
+      "elf_build_id": null,
+      "source": "upstream v1.0.7 archive",
+      "note": "Byte-identical to reference/a36toflagshipdev10007.zip; differs from stock A366EXXUCDZIF."
+    },
+    {
+      "path": "system/lib64/libandroid_runtime.so",
+      "type": "lib",
+      "size": 3271472,
+      "sha256": "94426b4178088372552ecbb35905bd4ebfe3ce726cbe751690b72c618e1c3125",
+      "elf_build_id": "dfd4a56b0073d988c738d7621305b61b",
+      "source": "upstream v1.0.7 archive",
+      "note": "Byte-identical to reference/a36toflagshipdev10007.zip; differs from stock A366EXXUCDZIF."
+    },
+    {
+      "path": "system/lib64/libgui.so",
+      "type": "lib",
+      "size": 2135728,
+      "sha256": "fdb8022f3534febf7347d326ad7f970ce0040e4ab5e01dd0738e90b8e2240383",
+      "elf_build_id": "d8b52bd7a99acd59874023f8b3dd94a1",
+      "source": "upstream v1.0.7 archive",
+      "note": "Byte-identical to reference/a36toflagshipdev10007.zip; differs from stock A366EXXUCDZIF."
+    },
+    {
+      "path": "system/lib64/libui.so",
+      "type": "lib",
+      "size": 444088,
+      "sha256": "30fc07ae3cb609b17c011675b18c862b20eed3fd20be8a50e539cb5ecf509958",
+      "elf_build_id": "2d42076f3fd51e7e485371fb00faff58",
+      "source": "upstream v1.0.7 archive",
+      "note": "Byte-identical to reference/a36toflagshipdev10007.zip; differs from stock A366EXXUCDZIF."
+    },
+    {
+      "path": "system/etc/permissions/privapp-permissions-com.samsung.android.aicore.xml",
+      "type": "xml",
+      "size": 508,
+      "sha256": "2869c5b76787f90c5b3c12a6780912bc20b0541602694c8fd0fc8ae4c029a18b",
+      "source": "upstream v1.0.7 archive",
+      "note": "upstream-only XML absent from stock A366EXXUCDZIF (byte-identical to upstream v1.0.7 archive)"
+    },
+    {
+      "path": "system/etc/permissions/privapp-permissions-com.samsung.android.app.interpreter.xml",
+      "type": "xml",
+      "size": 670,
+      "sha256": "bc01bc76a2df06c52a584d294ceccaa543cfbc813c83da9cbcf6669716982ba6",
+      "source": "upstream v1.0.7 archive",
+      "note": "upstream-only XML absent from stock A366EXXUCDZIF (byte-identical to upstream v1.0.7 archive)"
+    },
+    {
+      "path": "system/etc/permissions/privapp-permissions-com.samsung.android.hwresourceshare.xml",
+      "type": "xml",
+      "size": 2760,
+      "sha256": "f533373ad897ba844be71273ea74cf1b826c6ccf0f446048498a8f3e609db6ab",
+      "source": "upstream v1.0.7 archive",
+      "note": "upstream-only XML absent from stock A366EXXUCDZIF (byte-identical to upstream v1.0.7 archive)"
+    },
+    {
+      "path": "system/etc/permissions/privapp-permissions-com.samsung.mediasearch.xml",
+      "type": "xml",
+      "size": 1619,
+      "sha256": "e931be185b56e83224e8b0bbb99686e61ed0b40ddcc88d8d657ef60784b14325",
+      "source": "upstream v1.0.7 archive",
+      "note": "upstream-only XML absent from stock A366EXXUCDZIF (byte-identical to upstream v1.0.7 archive)"
+    },
+    {
+      "path": "system/etc/permissions/signature-permissions-com.samsung.android.app.interpreter.xml",
+      "type": "xml",
+      "size": 948,
+      "sha256": "08c562c51e173fa9f82457ed81cff029e75687f6775cadcb71b597f7614754e6",
+      "source": "upstream v1.0.7 archive",
+      "note": "upstream-only XML absent from stock A366EXXUCDZIF (byte-identical to upstream v1.0.7 archive)"
+    },
+    {
+      "path": "system/etc/sysconfig/preinstalled-packages-com.samsung.android.hwresourceshare.xml",
+      "type": "xml",
+      "size": 442,
+      "sha256": "d63c5947894d5ece0f3998f34958c3cc52128d0c529a7bc290f02fd9245b137f",
+      "source": "upstream v1.0.7 archive",
+      "note": "upstream-only XML absent from stock A366EXXUCDZIF (byte-identical to upstream v1.0.7 archive)"
+    }
+  ]
+}

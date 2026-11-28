@@ -1,0 +1,39 @@
+# Known Issues & Limitations
+
+## 1. Upstream Binary Dependency
+- **10 files still come from the upstream v1.0.7 archive, hash-verified**:
+  - 4 `system/lib64/*.so` libraries (`libui.so`, `libgui.so`, `libandroid_runtime.so`, `libC2paDps.camera.samsung.so`), all verified as required by user-reported on-device ablation tests ([Phone Tests](phone-tests.md)).
+  - 6 XML permission/sysconfig configs whose full contents cannot be reconstructed solely from APK manifests via `aapt2` (`privapp-permissions` x4, `signature-permissions-com.samsung.android.app.interpreter.xml`, `preinstalled-packages-com.samsung.android.hwresourceshare.xml`).
+
+## 2. Lockscreen Clock "Water-Drop" Glass Blur Bug
+- **Symptom:** Enabling the water-drop glass blur toggle next to clock colors in Lockscreen customization blurs the entire lockscreen wallpaper (`[0, 0, 1080, 2340]`) instead of clipping the blur to the clock glyph paths.
+- **Technical context:**
+  - `SEC_FLOATING_FEATURE_GRAPHICS_SUPPORT_3D_SURFACE_TRANSITION_FLAG=TRUE` enables `ClockBlurManager` in Always On Display / Lockscreen (`SemBlurInfo.Builder.setBackgroundClipPath(Path)`).
+  - Live `SurfaceFlinger` inspection shows `BlurRegion #3` with `rect=[0, 0, 1080, 2340]` and `pathData=6028` under `RE GLES (Ganesh)` / `KawaseDualFilterV2`.
+  - Leading suspects (still under investigation):
+    1. ABI/parcel layout mismatch between the overlaid `system/lib64/libgui.so` (`layer_state_t` serializes extra fields) and stock `/system/bin/surfaceflinger`.
+    2. Stock `surfaceflinger` (`KawaseDualFilterV2`) not clipping `BlurRegion` to `pathData` in `drawBlurRegion`.
+- **Workaround:** Keep the water-drop clock blur toggle OFF in Lockscreen customization (general system blur on lockscreen widgets, shortcuts, shade, and quick panel works normally).
+
+## 3. Call Screening Kept Off
+- **Symptom:** Live Call Screening TTS produces silence on the remote call leg.
+- **Technical context:**
+  - `incallui` transitions Call Screening to `AUDIO_PROCESSING` (`AudioMode::CALL_SCREEN == 4`).
+  - Disassembly of the Qualcomm vendor audio HAL (`/vendor/lib64/libaudiocorehal.qti.so`, `Telephony::switchAudioMode`) shows it only opens `PAL_STREAM_VOICE_CALL` for `mode == 2` (`IN_CALL`), leaving `mode == 4` without an active voice call stream.
+  - **Direct Voicemail** and **Text Call** (once a call is answered) both use `mode == 2` and work normally.
+- **Status:** Intentionally left OFF rather than patching `incallui` or vendor HAL binaries.
+
+## 4. SmartSuggestions Cold-Boot Crash (`Resources$NotFoundException`)
+- **Symptom:** Because `com.samsung.android.smartsuggestions` (`7.3.30.7`) must be overlaid in `/system/priv-app/` (cannot install to `/data/app/`), booting unrooted back to stock (`7.3.21.9`) while enabled causes a `Resources$NotFoundException` (`#0x7f180050`).
+- **Mitigation:** Use KernelSU Manager's **Action** button (`module/action.sh`) before planned cold reboots. It disables `com.samsung.android.smartsuggestions` for user 0, waits 11 seconds for `PackageManager` to flush `package-restrictions.xml`, syncs, and reboots; `module/boot-completed.sh` automatically re-enables it on the next rooted boot.
+
+## 5. Uneven Blur Strength (Keypad, Shade, Home-Screen Edit)
+- **Symptom:** Live background blur strength is uneven across surfaces: lockscreen keypad too strong, home-screen edit too strong, notification shade too weak.
+- **Status:** Known visual inconsistency; left unpatched.
+
+## 6. Bundled APK Auto-Install Testing Scope
+- **Limitation:** Bundled APK auto-install (`assets/apks/PhotoEditor_3.9.09.16.apk` and `assets/apks/OfflineLanguageModel_4.0.01.19.apk` in `module/boot-completed.sh`) was only tested on a phone that already had those APKs installed; fresh installation when absent has not been verified on-device.
+
+## 7. Interpreter Live Audio Translation
+- **Symptom:** Interpreter live audio translation does not work on the maintainer's phone; text translation works.
+- **Status:** Not yet investigated; unknown whether it also fails on stock.

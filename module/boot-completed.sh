@@ -1,0 +1,46 @@
+#!/system/bin/sh
+# Runs after Android finishes booting with KernelSU active.
+MODDIR=${0%/*}
+
+# Wait briefly for PackageManager / users to be ready after soft reboot.
+ATTEMPTS=0
+while [ "$ATTEMPTS" -lt 30 ]; do
+  if [ "$(getprop sys.boot_completed)" = "1" ] && pm list users >/dev/null 2>&1; then
+    break
+  fi
+  sleep 1
+  ATTEMPTS=$((ATTEMPTS + 1))
+done
+
+pm list users >/dev/null 2>&1 || exit 0
+log -t a36flagship "boot-completed.sh started"
+
+# Re-enable SmartSuggestions (disabled before cold reboots to prevent F4 on stock).
+SS_PKG="com.samsung.android.smartsuggestions"
+if pm list packages -d --user 0 "$SS_PKG" 2>/dev/null | grep -Fxq "package:$SS_PKG"; then
+  if pm enable --user 0 "$SS_PKG" >/dev/null 2>&1; then
+    log -t a36flagship "Re-enabled $SS_PKG for user 0"
+  else
+    log -t a36flagship "Failed to re-enable $SS_PKG for user 0"
+  fi
+fi
+
+# Install bundled /data/app APKs on fresh/factory-reset installs (never downgrades).
+ensure_apk() {
+  PKG="$1"
+  TARGET_VER="$2"
+  APK="$MODDIR/assets/apks/$3"
+  [ -f "$APK" ] || return 0
+  CUR_VER=$(dumpsys package "$PKG" 2>/dev/null | sed -n 's/.*versionCode=\([0-9][0-9]*\).*/\1/p' | head -n 1)
+  if [ -z "$CUR_VER" ] || [ "$CUR_VER" -lt "$TARGET_VER" ] 2>/dev/null; then
+    SIZE=$(wc -c < "$APK" 2>/dev/null | tr -d ' ')
+    if [ -n "$SIZE" ] && [ "$SIZE" -gt 0 ] 2>/dev/null; then
+      pm install -r -S "$SIZE" < "$APK" >/dev/null 2>&1 || true
+    fi
+  fi
+}
+
+ensure_apk "com.sec.android.mimage.photoretouching" "390916100" "PhotoEditor_3.9.09.16.apk"
+ensure_apk "com.samsung.android.offline.languagemodel" "400119000" "OfflineLanguageModel_4.0.01.19.apk"
+
+exit 0

@@ -1,0 +1,601 @@
+#!/bin/sh
+# Assemble a flashable FlagshipLite-A36 KernelSU module zip from user-supplied
+# Samsung APKs and the upstream v1.0.7 archive, verifying every file against
+# manifest.json before packaging.
+#
+# manifest.json Schema (schema_version = 2):
+#   - apkmirror: map of package -> APKMirror filename/variant metadata
+#   - apks (8): user-supplied APKs verified by package, versionCode, size,
+#       sha256, and apksigner signing_cert_sha256; written to module_path
+#   - mediasearch_libs (4): .so libraries extracted directly from
+#       lib/arm64-v8a/ inside the verified MediaSearch APK and checked by
+#       size and sha256
+#   - generated_xmls (4): XML configs generated from verified APKs using
+#       aapt2/aapt and fixed AOSP XML templates (upstream_sha256 is stored
+#       strictly as a non-enforced reference)
+#   - upstream (10): 4 system/lib64/*.so + 6 XMLs taken from the user-supplied
+#       upstream v1.0.7 archive and verified by size and sha256
+#
+# Dependencies (Linux):
+#   - POSIX sh
+#   - python3 (3.8+; uses json, hashlib, zipfile with allowZip64=True, xml.etree)
+#   - aapt2 or aapt (from Android SDK build-tools / Debian pkg)
+#   - apksigner (preferred) or openssl (fallback for JAR v1 certs only)
+#
+# Usage:
+#   ./build.sh --apks <dir> --upstream <upstream.zip> --out <dir> [--force]
+
+set -eu
+
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+MANIFEST="$SCRIPT_DIR/manifest.json"
+MODULE_DIR="$SCRIPT_DIR/module"
+PATCH_FILE="$SCRIPT_DIR/patch/floating_feature.patch.tsv"
+
+APKS_DIR=""
+UPSTREAM_ZIP=""
+OUT_DIR=""
+FORCE=0
+
+usage() {
+  cat <<'EOF'
+Usage: ./build.sh --apks <dir> --upstream <upstream.zip> --out <dir> [--force]
+
+Options:
+  --apks <dir>          Directory searched recursively for the 8 Samsung APKs
+                        (matched by package name + versionCode via aapt2/aapt)
+  --upstream <zip>      Upstream v1.0.7 archive providing the 4 lib64 libs and 6 XMLs
+  --out <dir>           Output directory for the assembled module zip
+  --force, -f           Overwrite an existing output zip if present
+  --help, -h            Show this help message
+EOF
+}
+
+die() {
+  printf 'ERROR: %s\n' "$*" >&2
+  exit 1
+}
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --apks)
+      [ "$#" -ge 2 ] || die "--apks requires an argument"
+      APKS_DIR="$2"
+      shift 2
+      ;;
+    --apks=*)
+      APKS_DIR="${1#--apks=}"
+      shift
+      ;;
+    --upstream)
+      [ "$#" -ge 2 ] || die "--upstream requires an argument"
+      UPSTREAM_ZIP="$2"
+      shift 2
+      ;;
+    --upstream=*)
+      UPSTREAM_ZIP="${1#--upstream=}"
+      shift
+      ;;
+    --out)
+      [ "$#" -ge 2 ] || die "--out requires an argument"
+      OUT_DIR="$2"
+      shift 2
+      ;;
+    --out=*)
+      OUT_DIR="${1#--out=}"
+      shift
+      ;;
+    --force|-f|--overwrite)
+      FORCE=1
+      shift
+      ;;
+    --help|-h)
+      usage
+      exit 0
+      ;;
+    *)
+      usage >&2
+      die "Unknown option: $1"
+      ;;
+  esac
+done
+
+[ -n "$APKS_DIR" ] || { usage >&2; die "Missing --apks <dir>"; }
+[ -n "$UPSTREAM_ZIP" ] || { usage >&2; die "Missing --upstream <upstream.zip>"; }
+[ -n "$OUT_DIR" ] || { usage >&2; die "Missing --out <dir>"; }
+
+[ -d "$APKS_DIR" ] || die "--apks directory does not exist: $APKS_DIR"
+[ -f "$UPSTREAM_ZIP" ] || die "--upstream zip does not exist: $UPSTREAM_ZIP"
+[ -f "$MANIFEST" ] || die "Missing manifest.json at: $MANIFEST"
+[ -d "$MODULE_DIR" ] || die "Missing module directory at: $MODULE_DIR"
+[ -f "$PATCH_FILE" ] || die "Missing patch file at: $PATCH_FILE"
+
+command -v python3 >/dev/null 2>&1 || die "Required dependency missing: python3"
+
+AAPT_BIN=""
+if command -v aapt2 >/dev/null 2>&1; then
+  AAPT_BIN="aapt2"
+elif command -v aapt >/dev/null 2>&1; then
+  AAPT_BIN="aapt"
+else
+  die "Required dependency missing: aapt2 or aapt"
+fi
+
+CERT_TOOL=""
+if command -v apksigner >/dev/null 2>&1; then
+  CERT_TOOL="apksigner"
+elif command -v openssl >/dev/null 2>&1; then
+  CERT_TOOL="openssl"
+else
+  die "Required dependency missing: apksigner (or openssl)"
+fi
+
+MOD_VERSION=$(sed -n 's/^version=//p' "$MODULE_DIR/module.prop" | head -n 1 | tr -d '\r')
+[ -n "$MOD_VERSION" ] || MOD_VERSION="custom"
+OUT_ZIP="$OUT_DIR/FlagshipLite-A36-${MOD_VERSION}.zip"
+
+if [ -e "$OUT_ZIP" ] && [ "$FORCE" -ne 1 ]; then
+  die "Output file already exists (pass --force to overwrite): $OUT_ZIP"
+fi
+
+mkdir -p "$OUT_DIR" || die "Cannot create output directory: $OUT_DIR"
+
+exec python3 - "$SCRIPT_DIR" "$MANIFEST" "$APKS_DIR" "$UPSTREAM_ZIP" "$OUT_ZIP" "$FORCE" "$AAPT_BIN" "$CERT_TOOL" <<'PY'
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import xml.etree.ElementTree as ET
+from xml.sax.saxutils import escape as xml_escape
+import zipfile
+
+(
+    repo_dir,
+    manifest_path,
+    apks_dir,
+    upstream_zip_path,
+    out_zip_path,
+    force_str,
+    aapt_bin,
+    cert_tool,
+) = sys.argv[1:9]
+force = force_str == "1"
+
+if os.path.exists(out_zip_path) and not force:
+    sys.stderr.write(f"ERROR: Output file already exists (pass --force to overwrite): {out_zip_path}\n")
+    sys.exit(1)
+
+with open(manifest_path, "r", encoding="utf-8") as f:
+    manifest = json.load(f)
+
+apks_spec = manifest.get("apks", [])
+ms_libs_spec = manifest.get("mediasearch_libs", [])
+gen_xmls_spec = manifest.get("generated_xmls", [])
+upstream_spec = manifest.get("upstream", [])
+
+if not apks_spec:
+    sys.stderr.write("ERROR: manifest.json contains no 'apks' entries\n")
+    sys.exit(1)
+
+PKG_RE = re.compile(r"package:\s+name='([^']+)'\s+versionCode='([0-9]+)'")
+PERM_RE = re.compile(r"^uses-permission(?:-sdk-23)?:\s+name='([^']+)'")
+CERT_RE = re.compile(r"Signer #1 certificate SHA-256 digest:\s*([0-9a-fA-F:]+)")
+
+# Standard AOSP runtime permissions (protectionLevel="dangerous").
+AOSP_DANGEROUS_PERMISSIONS = frozenset({
+    "android.permission.ACCEPT_HANDOVER",
+    "android.permission.ACCESS_BACKGROUND_LOCATION",
+    "android.permission.ACCESS_COARSE_LOCATION",
+    "android.permission.ACCESS_FINE_LOCATION",
+    "android.permission.ACCESS_MEDIA_LOCATION",
+    "android.permission.ACTIVITY_RECOGNITION",
+    "android.permission.ADD_VOICEMAIL",
+    "android.permission.ANSWER_PHONE_CALLS",
+    "android.permission.BLUETOOTH_ADVERTISE",
+    "android.permission.BLUETOOTH_CONNECT",
+    "android.permission.BLUETOOTH_SCAN",
+    "android.permission.BODY_SENSORS",
+    "android.permission.BODY_SENSORS_BACKGROUND",
+    "android.permission.CALL_PHONE",
+    "android.permission.CAMERA",
+    "android.permission.GET_ACCOUNTS",
+    "android.permission.NEARBY_WIFI_DEVICES",
+    "android.permission.POST_NOTIFICATIONS",
+    "android.permission.PROCESS_OUTGOING_CALLS",
+    "android.permission.RANGING",
+    "android.permission.READ_CALENDAR",
+    "android.permission.READ_CALL_LOG",
+    "android.permission.READ_CONTACTS",
+    "android.permission.READ_EXTERNAL_STORAGE",
+    "android.permission.READ_MEDIA_AUDIO",
+    "android.permission.READ_MEDIA_IMAGES",
+    "android.permission.READ_MEDIA_VIDEO",
+    "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
+    "android.permission.READ_PHONE_NUMBERS",
+    "android.permission.READ_PHONE_STATE",
+    "android.permission.READ_SMS",
+    "android.permission.RECEIVE_MMS",
+    "android.permission.RECEIVE_SMS",
+    "android.permission.RECEIVE_WAP_PUSH",
+    "android.permission.RECORD_AUDIO",
+    "android.permission.SEND_SMS",
+    "android.permission.USE_SIP",
+    "android.permission.UWB_RANGING",
+    "android.permission.WRITE_CALENDAR",
+    "android.permission.WRITE_CALL_LOG",
+    "android.permission.WRITE_CONTACTS",
+    "android.permission.WRITE_EXTERNAL_STORAGE",
+})
+
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        while True:
+            chunk = fh.read(4 * 1024 * 1024)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def normalize_cert_hex(raw):
+    hx = raw.replace(":", "").strip().upper()
+    return ":".join(hx[i : i + 2] for i in range(0, len(hx), 2))
+
+
+def inspect_apk_badging(apk_path):
+    res = subprocess.run(
+        [aapt_bin, "dump", "badging", apk_path],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    if res.returncode != 0:
+        return None
+    m = PKG_RE.search(res.stdout)
+    if not m:
+        return None
+    return m.group(1), int(m.group(2))
+
+
+def verify_apk_cert(apk_path, expected_cert):
+    if cert_tool == "apksigner":
+        res = subprocess.run(
+            ["apksigner", "verify", "--print-certs", apk_path],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        if res.returncode != 0:
+            raise RuntimeError(
+                f"apksigner verification failed for {apk_path}: {res.stderr.strip() or res.stdout.strip()}"
+            )
+        m = CERT_RE.search(res.stdout)
+        if not m:
+            raise RuntimeError(f"Could not parse Signer #1 SHA-256 digest from apksigner output for {apk_path}")
+        actual = normalize_cert_hex(m.group(1))
+    else:
+        with zipfile.ZipFile(apk_path, "r") as zf:
+            rsa_names = [
+                n
+                for n in zf.namelist()
+                if n.startswith("META-INF/") and n.upper().endswith((".RSA", ".DSA", ".EC"))
+            ]
+            if not rsa_names:
+                raise RuntimeError(
+                    f"openssl fallback cannot verify v2/v3-only APK without META-INF signature block ({apk_path}); install apksigner"
+                )
+            cert_bytes = zf.read(rsa_names[0])
+        p1 = subprocess.run(
+            ["openssl", "pkcs7", "-inform", "DER", "-print_certs"],
+            input=cert_bytes,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        if p1.returncode != 0:
+            raise RuntimeError(f"openssl pkcs7 failed for {apk_path}: {p1.stderr.decode(errors='replace')}")
+        p2 = subprocess.run(
+            ["openssl", "x509", "-noout", "-fingerprint", "-sha256"],
+            input=p1.stdout,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        if p2.returncode != 0:
+            raise RuntimeError(f"openssl x509 failed for {apk_path}: {p2.stderr.decode(errors='replace')}")
+        out = p2.stdout.decode(errors="replace").strip()
+        if "=" not in out:
+            raise RuntimeError(f"Unexpected openssl fingerprint output for {apk_path}: {out}")
+        actual = normalize_cert_hex(out.split("=", 1)[1])
+
+    exp_norm = normalize_cert_hex(expected_cert)
+    if actual != exp_norm:
+        raise RuntimeError(
+            f"Signing certificate mismatch for {apk_path}: got {actual}, expected {exp_norm}"
+        )
+
+
+def generate_default_permissions_xml(apk_path, expected_pkg):
+    badging = inspect_apk_badging(apk_path)
+    if badging is None or badging[0] != expected_pkg:
+        raise RuntimeError(f"Package mismatch when generating default-permissions XML from {apk_path}")
+    res = subprocess.run(
+        [aapt_bin, "dump", "permissions", apk_path],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    if res.returncode != 0:
+        raise RuntimeError(
+            f"{aapt_bin} dump permissions failed for {apk_path}: {res.stderr.strip() or res.stdout.strip()}"
+        )
+    perms = []
+    seen = set()
+    for line in res.stdout.splitlines():
+        m = PERM_RE.match(line.strip())
+        if not m:
+            continue
+        pname = m.group(1)
+        if pname in AOSP_DANGEROUS_PERMISSIONS and pname not in seen:
+            seen.add(pname)
+            perms.append(pname)
+    if not perms:
+        raise RuntimeError(f"No AOSP dangerous permissions found via {aapt_bin} in {apk_path}")
+    pkg_attr = xml_escape(expected_pkg, {'"': "&quot;"})
+    lines = [
+        "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>",
+        "<exceptions>",
+        "",
+        f'  <exception package="{pkg_attr}">',
+    ]
+    for pname in perms:
+        p_attr = xml_escape(pname, {'"': "&quot;"})
+        lines.append(f'    <permission name="{p_attr}" fixed="false"/>')
+    lines.extend(["  </exception>", "", "</exceptions>", ""])
+    xml_text = "\n".join(lines)
+    ET.fromstring(xml_text)
+    return xml_text.encode("utf-8")
+
+
+def generate_preinstalled_packages_xml(apk_path, expected_pkg):
+    badging = inspect_apk_badging(apk_path)
+    if badging is None or badging[0] != expected_pkg:
+        raise RuntimeError(f"Package mismatch when generating preinstalled-packages XML from {apk_path}")
+    pkg_attr = xml_escape(badging[0], {'"': "&quot;"})
+    xml_text = (
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        "<config>\n"
+        f'    <install-in-user-type package="{pkg_attr}">\n'
+        '        <install-in user-type="FULL" />\n'
+        '        <install-in user-type="PROFILE" />\n'
+        "    </install-in-user-type>\n"
+        "</config>\n"
+    )
+    ET.fromstring(xml_text)
+    return xml_text.encode("utf-8")
+
+
+# 1. Index all APKs in --apks recursively by (package, versionCode)
+apk_candidates = {}
+all_apk_infos = []
+for root, dirs, files in os.walk(apks_dir, followlinks=True):
+    dirs.sort()
+    for name in sorted(files):
+        if not name.lower().endswith(".apk"):
+            continue
+        full_path = os.path.join(root, name)
+        info = inspect_apk_badging(full_path)
+        if info is None:
+            all_apk_infos.append((full_path, None))
+            continue
+        apk_candidates.setdefault(info, []).append(full_path)
+        all_apk_infos.append((full_path, info))
+
+resolved_apks = []
+resolved_by_pkg = {}
+resolved_src_paths = set()
+for entry in apks_spec:
+    pkg = entry["package"]
+    vcode = int(entry["versionCode"])
+    exp_size = int(entry["size"])
+    exp_sha = entry["sha256"].lower()
+    exp_cert = entry["signing_cert_sha256"]
+    dest_path = entry.get("module_path") or entry["path"]
+
+    cands = apk_candidates.get((pkg, vcode), [])
+    if not cands:
+        unused = []
+        for p, info in all_apk_infos:
+            if p in resolved_src_paths:
+                continue
+            if info is None:
+                unused.append(f"{p} (unreadable via {aapt_bin})")
+            else:
+                unused.append(f"{p} (package={info[0]} versionCode={info[1]})")
+        extra = f"; unused/other APK(s) in {apks_dir}: {', '.join(unused)}" if unused else ""
+        sys.stderr.write(
+            f"ERROR: Required APK not found in {apks_dir}: package={pkg} versionCode={vcode} (target={dest_path}){extra}\n"
+        )
+        sys.exit(1)
+
+    matched_path = None
+    last_err = None
+    for cand in cands:
+        actual_size = os.path.getsize(cand)
+        if actual_size != exp_size:
+            last_err = f"Size mismatch for {cand} ({pkg} {vcode}): got {actual_size}, expected {exp_size}"
+            continue
+        actual_sha = sha256_file(cand)
+        if actual_sha != exp_sha:
+            last_err = f"SHA-256 mismatch for {cand} ({pkg} {vcode}): got {actual_sha}, expected {exp_sha}"
+            continue
+        try:
+            verify_apk_cert(cand, exp_cert)
+        except RuntimeError as exc:
+            last_err = str(exc)
+            continue
+        matched_path = cand
+        break
+
+    if matched_path is None:
+        sys.stderr.write(f"ERROR: {last_err}\n")
+        sys.exit(1)
+
+    print(f"[OK] APK {pkg} ({vcode}) <- {matched_path} -> {dest_path}")
+    resolved_apks.append((matched_path, dest_path))
+    resolved_by_pkg[pkg] = matched_path
+    resolved_src_paths.add(matched_path)
+
+# 2. Extract and verify MediaSearch .so libraries directly from MediaSearch APK
+extracted_ms_libs = []
+try:
+    ms_by_apk = {}
+    for entry in ms_libs_spec:
+        ms_by_apk.setdefault(entry["apk_package"], []).append(entry)
+    for apk_pkg, entries in ms_by_apk.items():
+        apk_path = resolved_by_pkg.get(apk_pkg)
+        if not apk_path:
+            raise RuntimeError(f"Cannot extract mediasearch_libs: missing resolved APK for {apk_pkg}")
+        with zipfile.ZipFile(apk_path, "r") as azf:
+            azf_names = set(azf.namelist())
+            for entry in entries:
+                apk_entry = entry["apk_entry"]
+                dest_path = entry["path"]
+                exp_size = int(entry["size"])
+                exp_sha = entry["sha256"].lower()
+                if apk_entry not in azf_names:
+                    raise RuntimeError(f"Missing {apk_entry} inside APK {apk_path} (for {dest_path})")
+                raw = azf.read(apk_entry)
+                if len(raw) != exp_size:
+                    raise RuntimeError(
+                        f"Size mismatch extracting {apk_entry} from {apk_path} for {dest_path}: got {len(raw)}, expected {exp_size}"
+                    )
+                actual_sha = hashlib.sha256(raw).hexdigest()
+                if actual_sha != exp_sha:
+                    raise RuntimeError(
+                        f"SHA-256 mismatch extracting {apk_entry} from {apk_path} for {dest_path}: got {actual_sha}, expected {exp_sha}"
+                    )
+                extracted_ms_libs.append((dest_path, raw))
+    print(f"[OK] Extracted and verified {len(extracted_ms_libs)} MediaSearch libraries from APK")
+except Exception as exc:
+    sys.stderr.write(f"ERROR: {exc}\n")
+    sys.exit(1)
+
+# 3. Generate the 4 reproducible XMLs from the verified APKs using aapt2/aapt
+generated_xml_blobs = []
+try:
+    for entry in gen_xmls_spec:
+        dest_path = entry["path"]
+        gen_kind = entry["generator"]
+        apk_pkg = entry["apk_package"]
+        apk_path = resolved_by_pkg.get(apk_pkg)
+        if not apk_path:
+            raise RuntimeError(f"Cannot generate {dest_path}: missing resolved APK for {apk_pkg}")
+        if gen_kind == "aapt2_dangerous_permissions":
+            raw = generate_default_permissions_xml(apk_path, apk_pkg)
+        elif gen_kind == "preinstalled_packages_template":
+            raw = generate_preinstalled_packages_xml(apk_path, apk_pkg)
+        else:
+            raise RuntimeError(f"Unknown XML generator '{gen_kind}' for {dest_path}")
+        generated_xml_blobs.append((dest_path, raw))
+    print(f"[OK] Generated {len(generated_xml_blobs)} XML files from verified APKs ({aapt_bin})")
+except Exception as exc:
+    sys.stderr.write(f"ERROR: {exc}\n")
+    sys.exit(1)
+
+# 4. Verify the 10 upstream entries inside --upstream zip and build output zip
+module_dir = os.path.join(repo_dir, "module")
+patch_file = os.path.join(repo_dir, "patch", "floating_feature.patch.tsv")
+
+module_files = []
+for name in sorted(os.listdir(module_dir)):
+    full = os.path.join(module_dir, name)
+    if os.path.isfile(full):
+        module_files.append((full, name))
+if not module_files:
+    sys.stderr.write(f"ERROR: No files found in {module_dir}\n")
+    sys.exit(1)
+
+tmp_fd, tmp_zip_path = tempfile.mkstemp(prefix=".FlagshipLite-build.", suffix=".zip", dir=os.path.dirname(out_zip_path))
+os.close(tmp_fd)
+
+try:
+    with zipfile.ZipFile(upstream_zip_path, "r") as uzf, zipfile.ZipFile(
+        tmp_zip_path, "w", compression=zipfile.ZIP_DEFLATED, allowZip64=True
+    ) as ozf:
+        uzf_names = set(uzf.namelist())
+
+        # Verify every upstream payload entry first before copying large APKs
+        verified_upstream = []
+        for entry in upstream_spec:
+            rel_path = entry["path"]
+            exp_size = int(entry["size"])
+            exp_sha = entry["sha256"].lower()
+            if rel_path not in uzf_names:
+                raise RuntimeError(f"Missing payload file in upstream zip {upstream_zip_path}: {rel_path}")
+            raw = uzf.read(rel_path)
+            if len(raw) != exp_size:
+                raise RuntimeError(
+                    f"Size mismatch in upstream zip for {rel_path}: got {len(raw)}, expected {exp_size}"
+                )
+            actual_sha = hashlib.sha256(raw).hexdigest()
+            if actual_sha != exp_sha:
+                raise RuntimeError(
+                    f"SHA-256 mismatch in upstream zip for {rel_path}: got {actual_sha}, expected {exp_sha}"
+                )
+            verified_upstream.append((rel_path, raw))
+
+        print(f"[OK] Verified {len(verified_upstream)} upstream files from {upstream_zip_path}")
+
+        # Write module/* at zip root
+        for src_path, arc_name in module_files:
+            zi = zipfile.ZipInfo(arc_name)
+            mode = 0o755 if arc_name.endswith(".sh") else 0o644
+            zi.external_attr = (0o100000 | mode) << 16
+            with open(src_path, "rb") as fh:
+                ozf.writestr(zi, fh.read(), compress_type=zipfile.ZIP_DEFLATED)
+
+        # Write patch/floating_feature.patch.tsv
+        zi_patch = zipfile.ZipInfo("patch/floating_feature.patch.tsv")
+        zi_patch.external_attr = (0o100000 | 0o644) << 16
+        with open(patch_file, "rb") as fh:
+            ozf.writestr(zi_patch, fh.read(), compress_type=zipfile.ZIP_DEFLATED)
+
+        # Write verified upstream payload (4 lib64 + 6 XMLs)
+        for rel_path, raw in verified_upstream:
+            zi = zipfile.ZipInfo(rel_path)
+            zi.external_attr = (0o100000 | 0o644) << 16
+            ozf.writestr(zi, raw, compress_type=zipfile.ZIP_DEFLATED)
+
+        # Write extracted MediaSearch libs (4 .so)
+        for rel_path, raw in extracted_ms_libs:
+            zi = zipfile.ZipInfo(rel_path)
+            zi.external_attr = (0o100000 | 0o644) << 16
+            ozf.writestr(zi, raw, compress_type=zipfile.ZIP_DEFLATED)
+
+        # Write generated XMLs (4 XMLs)
+        for rel_path, raw in generated_xml_blobs:
+            zi = zipfile.ZipInfo(rel_path)
+            zi.external_attr = (0o100000 | 0o644) << 16
+            ozf.writestr(zi, raw, compress_type=zipfile.ZIP_DEFLATED)
+
+        # Write verified APKs (ZIP_STORED since APKs are already zip archives)
+        for src_path, dest_path in resolved_apks:
+            ozf.write(src_path, arcname=dest_path, compress_type=zipfile.ZIP_STORED)
+
+    if os.path.exists(out_zip_path) and not force:
+        raise RuntimeError(f"Output file already exists (pass --force to overwrite): {out_zip_path}")
+    os.replace(tmp_zip_path, out_zip_path)
+    print(f"[OK] Built module zip: {out_zip_path} ({os.path.getsize(out_zip_path)} bytes)")
+except Exception as exc:
+    try:
+        if os.path.exists(tmp_zip_path):
+            os.remove(tmp_zip_path)
+    except OSError:
+        pass
+    sys.stderr.write(f"ERROR: {exc}\n")
+    sys.exit(1)
+PY

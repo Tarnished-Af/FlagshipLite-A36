@@ -1,0 +1,15 @@
+# Tested Device & Environment
+
+| Component | Tested Configuration |
+| --- | --- |
+| **Device** | Samsung Galaxy A36 5G (`SM-A366E`), codename `a36xq`, Snapdragon `sm6475` |
+| **OS / UI** | Android 17 / One UI 9 |
+| **Firmware Build** | `A366EXXUCDZIF` (security patch `2026-09-05`) |
+| **Kernel** | `6.6.118-android15-8` |
+| **Bootloader / Knox** | Bootloader locked, Knox intact, SELinux Enforcing |
+| **Root Stack** | `diabl0w/DFRoot v4.7` (temporary in-memory root) + KernelSU (`diabl0w` Samsung fork v2.2 / `32687`) + **Hybrid Mount** (OverlayFS) |
+
+## Reboot Behavior Notes
+- **Cold reboot** clears DFRoot and all KernelSU mounts, returning `/system` to stock (though `/data` changes persist). Use the module **Action** button before planned cold reboots so `com.samsung.android.smartsuggestions` is disabled cleanly before returning to stock.
+- **Soft reboot** (KernelSU Manager -> Soft Reboot) preserves DFRoot and module mounts.
+- To re-enable root and mounts after a cold reboot: run **DFRoot -> Run**, then **KernelSU Manager -> Soft Reboot**.
