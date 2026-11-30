@@ -5,14 +5,20 @@ Samsung and Galaxy are trademarks of Samsung Electronics Co., Ltd. This project 
 
 ## Credits
 
-- Based on `enderbk0/a36toflagship` (`v1.0.7`).
-- Inspired by `ducthoe/A56-To-Flagship`.
+- Inspired by `enderbk0/a36toflagship` (`v1.0.7`) and `ducthoe/A56-To-Flagship`.
 
-## Upstream-Derived and Identical Files
+## Module scripts
 
-- `module/system.prop` is byte-identical to the upstream file (5 property lines).
-- The upstream `v1.0.7` archive (`a36toflagshipdev10007.zip`) does not include a `LICENSE` file.
+- All five module scripts (`module/action.sh`, `module/boot-completed.sh`, `module/customize.sh`, `module/module.prop`, `module/uninstall.sh`) are written for this project. Compared with the upstream `v1.0.7` files, they define no functions or variables with the same names, apart from the standard module-template variable `MODDIR`. The only identical lines are generic shell syntax and three standard module-template or API lines (`MODDIR=${0%/*}`, and in `customize.sh` the payload-exists check and one `set_perm_recursive` call).
+- Releases up to and including v1.11.2 shipped an earlier `action.sh` derived from upstream; it was rewritten for v1.11.3.
+- `module/system.prop` is byte-identical to the upstream file (5 property lines). The upstream `v1.0.7` archive (`a36toflagshipdev10007.zip`) does not include a `LICENSE` file.
+- The MIT license in this repository applies to the original contributions of Tarnished-Af.
 
-module/action.sh, module/boot-completed.sh, module/customize.sh, module/module.prop and module/uninstall.sh are modified from files in enderbk0/a36toflagship v1.0.7, which has no license file. They are published here for interoperability pending clarification from the upstream author and will be rewritten or removed if the author asks. The MIT license in this repository applies to the original contributions of Tarnished-Af.
+## Permission XML files
 
-No file from the upstream archive is used at build time. module/action.sh, module/boot-completed.sh, module/customize.sh, module/module.prop and module/uninstall.sh remain modified from upstream v1.0.7 (see above).
+- The permission and sysconfig XML files follow the upstream structure. They are not stored here; they come from the donor firmware. Compared with the upstream copies, two are identical and four differ only in whitespace (hashes and sizes: `manifest.json`).
+
+## Libraries and Samsung files
+
+- The four libraries come from official Samsung Galaxy S25 Ultra firmware (`SM-S938B`, `S938BXXUCDZIF`; see [`docs/donor-firmware.md`](docs/donor-firmware.md)). No upstream file is used at build time.
+- No libraries, APKs or built zips are stored in this repository. Prebuilt files contain unmodified files from official Samsung firmware/apps.

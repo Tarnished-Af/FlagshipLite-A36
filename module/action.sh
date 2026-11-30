@@ -1,61 +1,88 @@
 #!/system/bin/sh
-# Safe Cold Reboot helper for KernelSU Manager's Action button.
-# Disables SamsungSmartSuggestions before cold reboot to prevent F4 crash on stock.
+# Action button: planned cold reboot with Smart Suggestions switched off first.
+# Without that, a stock (non-root) boot can crash on the module-updated app.
 
-MODDIR=${0%/*}
-PKG="com.samsung.android.smartsuggestions"
+TARGET_APP="com.samsung.android.smartsuggestions"
+HERE="${0%/*}"
+KEYLOG=""
+LISTENER=""
+PRESSED=""
+POLL_DELAY=0.1
 
-echo "A36 to Flagship: Safe Cold Reboot"
-echo
-echo "This disables SmartSuggestions for user 0 so stock boot stays clean,"
-echo "then performs a cold reboot. (boot-completed.sh re-enables it after"
-echo "you run DFRoot + Soft Reboot.)"
-echo
-echo "VOLUME DOWN: confirm cold reboot"
-echo "VOLUME UP:   cancel (15s timeout)"
-
-EVENT_FILE=$(mktemp "$MODDIR/.reboot-key.XXXXXX") || exit 1
-EVENT_PID=
-cleanup() {
-  if [ -n "$EVENT_PID" ]; then
-    kill "$EVENT_PID" 2>/dev/null || true
-    wait "$EVENT_PID" 2>/dev/null || true
-  fi
-  rm -f "$EVENT_FILE"
+abort_on_signal() {
+  exit 130
 }
-trap cleanup EXIT
-trap 'exit 130' INT TERM
 
-getevent -ql > "$EVENT_FILE" 2>/dev/null &
-EVENT_PID=$!
-ATTEMPTS=0
-CHOICE=
-while [ "$ATTEMPTS" -lt 150 ] && kill -0 "$EVENT_PID" 2>/dev/null; do
-  CHOICE=$(awk '
-    /EV_KEY[[:space:]]+KEY_VOLUMEDOWN[[:space:]]+DOWN/ { print "down"; exit }
-    /EV_KEY[[:space:]]+KEY_VOLUMEUP[[:space:]]+DOWN/ { print "up"; exit }
-  ' "$EVENT_FILE")
-  [ -n "$CHOICE" ] && break
-  sleep 0.1
-  ATTEMPTS=$((ATTEMPTS + 1))
-done
-cleanup
-EVENT_PID=
-trap - EXIT INT TERM
+show_intro() {
+  echo "== FlagshipLite A36: planned cold reboot =="
+  echo
+  echo "Smart Suggestions will be turned off for user 0 and the phone will"
+  echo "then restart. After the next boot, run DFRoot and a soft reboot;"
+  echo "boot-completed.sh turns the app back on."
+  echo
+  echo "Press VOLUME DOWN to reboot now."
+  echo "Press VOLUME UP, or wait 15 s, to cancel."
+}
 
-if [ "$CHOICE" != "down" ]; then
+stop_listener() {
+  if [ -n "$LISTENER" ]; then
+    kill "$LISTENER" 2>/dev/null
+    wait "$LISTENER" 2>/dev/null
+    LISTENER=""
+  fi
+  [ -n "$KEYLOG" ] && rm -f "$KEYLOG"
+}
+
+# Prints "down" or "up" for the first volume key press found in the log.
+first_volume_press() {
+  awk '
+    /EV_KEY[ \t]+KEY_VOLUMEUP[ \t]+DOWN/   { print "up";   exit }
+    /EV_KEY[ \t]+KEY_VOLUMEDOWN[ \t]+DOWN/ { print "down"; exit }
+  ' "$KEYLOG"
+}
+
+# Sets PRESSED (not a subshell, so signal traps stay responsive).
+wait_for_key() {
+  rounds=0
+  PRESSED=""
+  while [ "$rounds" -lt 150 ]; do
+    kill -0 "$LISTENER" 2>/dev/null || break
+    PRESSED=$(first_volume_press)
+    [ -n "$PRESSED" ] && break
+    sleep "$POLL_DELAY"
+    rounds=$((rounds + 1))
+  done
+}
+
+show_intro
+
+KEYLOG=$(mktemp "$HERE/.reboot-key.XXXXXX") || exit 1
+trap stop_listener EXIT
+trap abort_on_signal INT TERM
+
+getevent -ql >"$KEYLOG" 2>/dev/null &
+LISTENER=$!
+
+wait_for_key
+
+stop_listener
+trap - EXIT
+trap - INT TERM
+
+if [ "$PRESSED" != "down" ]; then
   echo "Cancelled."
   exit 0
 fi
 
-echo "Disabling $PKG..."
-am force-stop "$PKG" >/dev/null 2>&1 || true
-if ! pm disable-user --user 0 "$PKG"; then
-  echo "ERROR: failed to disable $PKG. Reboot cancelled."
+echo "Turning off $TARGET_APP ..."
+am force-stop "$TARGET_APP" >/dev/null 2>&1
+if ! pm disable-user --user 0 "$TARGET_APP"; then
+  echo "ERROR: could not disable $TARGET_APP. Not rebooting."
   exit 1
 fi
-echo "Waiting for PackageManager to flush settings..."
+
+echo "Giving PackageManager time to write its state to disk ..."
 sleep 11
 sync
-echo "Rebooting..."
+echo "Restarting now."
 svc power reboot || reboot

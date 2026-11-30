@@ -32,7 +32,7 @@
 - **Status:** Known visual inconsistency; left unpatched.
 
 ## 6. Bundled APK Auto-Install Testing Scope
-- **Limitation:** Bundled APK auto-install (`assets/apks/PhotoEditor_3.9.09.16.apk` and `assets/apks/OfflineLanguageModel_4.0.01.19.apk` in `module/boot-completed.sh`) was only tested on a phone that already had those APKs installed; fresh installation when absent has not been verified on-device.
+- **Limitation:** Bundled APK auto-install (`assets/apks/PhotoEditor_3.9.09.16.apk` in `module/boot-completed.sh`) was only tested on a phone that already had that APK installed; fresh installation when absent has not been verified on-device.
 
 ## 7. Interpreter Live Audio Translation
 - **Symptom:** Interpreter live audio translation does not work on the maintainer's phone; text translation works.
@@ -47,3 +47,8 @@
   - Settings stored by the app are lost.
   - `Interpreter` is not affected (its data survived).
 - **Unplanned cold-reboot note:** An unplanned cold reboot occurred once (boot reason `reboot,rollback_staged_install(vendor.fingerprint-default)`) after four soft reboots within about 15 minutes. No relation to the module's libraries was found; avoid repeated back-to-back soft reboots.
+
+## 9. OfflineLanguageModel Is a Separate APK
+- **Change:** From 1.11.3 the 3.13 GB `OfflineLanguageModel` (`com.samsung.android.offline.languagemodel` `4.0.01.19`) is not packed into the module zip. `build.sh` copies the unchanged APK next to the zip and lists both files in `SHA256SUMS`.
+- **Use:** it is needed only for offline Interpreter translation. Install it once as a normal app (tap the file, or `adb install`); it survives cold reboots. It is not available from Galaxy Store for the A36 ("This content isn't compatible").
+- **Not tested:** whether Interpreter text translation works without it.

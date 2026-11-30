@@ -164,7 +164,9 @@
       "apksigner_schemes": [
         "v3"
       ],
-      "module_path": "assets/apks/OfflineLanguageModel_4.0.01.19.apk"
+      "module_path": "assets/apks/OfflineLanguageModel_4.0.01.19.apk",
+      "optional": true,
+      "output_name": "OfflineLanguageModel_4.0.01.19.apk"
     }
   ],
   "mediasearch_libs": [

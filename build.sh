@@ -23,6 +23,10 @@
 #
 # Usage:
 #   ./build.sh --apks <dir> --donor-dir <dir> --out <dir> [--force]
+#
+# Output (in --out): FlagshipLite-A36-<version>.zip, plus the optional
+# OfflineLanguageModel APK copied unchanged next to it (it is not packed into
+# the zip), and SHA256SUMS covering both files.
 
 set -eu
 
@@ -42,11 +46,16 @@ Usage: ./build.sh --apks <dir> --donor-dir <dir> --out <dir> [--force]
 
 Options:
   --apks <dir>          Directory searched recursively for the 8 Samsung APKs
-                        (matched by package name + versionCode via aapt2/aapt)
+                        (matched by package name + versionCode via aapt2/aapt).
+                        The OfflineLanguageModel APK is optional: if present it
+                        is verified and copied unchanged into --out next to the
+                        zip (not packed into it); if missing, the zip is still
+                        built and a notice is printed.
   --donor-dir <dir>     Directory searched recursively for the 4 lib64 libs and
                         6 XMLs from donor firmware (matched by size + sha256)
-  --out <dir>           Output directory for the assembled module zip
-  --force, -f           Overwrite an existing output zip if present
+  --out <dir>           Output directory: module zip, optional separate APK and
+                        SHA256SUMS
+  --force, -f           Overwrite existing output files if present
   --help, -h            Show this help message
 EOF
 }
@@ -171,6 +180,8 @@ force = force_str == "1"
 if os.path.exists(out_zip_path) and not force:
     sys.stderr.write(f"ERROR: Output file already exists (pass --force to overwrite): {out_zip_path}\n")
     sys.exit(1)
+out_dir_path = os.path.dirname(out_zip_path)
+sums_path = os.path.join(out_dir_path, "SHA256SUMS")
 
 with open(manifest_path, "r", encoding="utf-8") as f:
     manifest = json.load(f)
@@ -184,6 +195,16 @@ donor_spec = donor_obj.get("files", []) if isinstance(donor_obj, dict) else []
 if not apks_spec:
     sys.stderr.write("ERROR: manifest.json contains no 'apks' entries\n")
     sys.exit(1)
+if os.path.exists(sums_path) and not force:
+    sys.stderr.write(f"ERROR: Output file already exists (pass --force to overwrite): {sums_path}\n")
+    sys.exit(1)
+for _e in apks_spec:
+    if _e.get("optional"):
+        _name = _e.get("output_name") or os.path.basename(_e.get("module_path") or _e["path"])
+        _p = os.path.join(out_dir_path, _name)
+        if os.path.exists(_p) and not force:
+            sys.stderr.write(f"ERROR: Output file already exists (pass --force to overwrite): {_p}\n")
+            sys.exit(1)
 if not donor_spec:
     sys.stderr.write("ERROR: manifest.json contains no 'donor.files' entries\n")
     sys.exit(1)
@@ -472,6 +493,7 @@ for root, dirs, files in os.walk(apks_dir, followlinks=True):
         all_apk_infos.append((full_path, info))
 
 resolved_apks = []
+separate_apks = []
 resolved_by_pkg = {}
 resolved_src_paths = set()
 for entry in apks_spec:
@@ -482,7 +504,17 @@ for entry in apks_spec:
     exp_cert = entry["signing_cert_sha256"]
     dest_path = entry.get("module_path") or entry["path"]
 
+    is_optional = bool(entry.get("optional"))
+    out_name = entry.get("output_name") or os.path.basename(dest_path)
+
     cands = apk_candidates.get((pkg, vcode), [])
+    if not cands and is_optional:
+        print(
+            f"[NOTICE] Optional APK not found in {apks_dir}: package={pkg} versionCode={vcode}. "
+            f"Building the module zip without it; {out_name} will not be written. "
+            "It is only needed for offline Interpreter translation."
+        )
+        continue
     if not cands:
         unused = []
         for p, info in all_apk_infos:
@@ -521,8 +553,12 @@ for entry in apks_spec:
         sys.stderr.write(f"ERROR: {last_err}\n")
         sys.exit(1)
 
-    print(f"[OK] APK {pkg} ({vcode}) <- {matched_path} -> {dest_path}")
-    resolved_apks.append((matched_path, dest_path))
+    if is_optional:
+        print(f"[OK] APK {pkg} ({vcode}) <- {matched_path} -> separate file {out_name} (not packed into the zip)")
+        separate_apks.append((matched_path, out_name, exp_sha))
+    else:
+        print(f"[OK] APK {pkg} ({vcode}) <- {matched_path} -> {dest_path}")
+        resolved_apks.append((matched_path, dest_path))
     resolved_by_pkg[pkg] = matched_path
     resolved_src_paths.add(matched_path)
 
@@ -596,6 +632,7 @@ if not module_files:
     sys.stderr.write(f"ERROR: No files found in {module_dir}\n")
     sys.exit(1)
 
+pending_tmp = []
 tmp_fd, tmp_zip_path = tempfile.mkstemp(prefix=".FlagshipLite-build.", suffix=".zip", dir=os.path.dirname(out_zip_path))
 os.close(tmp_fd)
 
@@ -642,12 +679,34 @@ try:
         raise RuntimeError(f"Output file already exists (pass --force to overwrite): {out_zip_path}")
     os.replace(tmp_zip_path, out_zip_path)
     print(f"[OK] Built module zip: {out_zip_path} ({os.path.getsize(out_zip_path)} bytes)")
+
+    sums = [(sha256_file(out_zip_path), os.path.basename(out_zip_path))]
+    for src_path, out_name, exp_sha in separate_apks:
+        dest = os.path.join(out_dir_path, out_name)
+        tmp_dest = dest + ".tmp"
+        pending_tmp.append(tmp_dest)
+        h = hashlib.sha256()
+        with open(src_path, "rb") as src_fh, open(tmp_dest, "wb") as dst_fh:
+            for chunk in iter(lambda: src_fh.read(4 * 1024 * 1024), b""):
+                h.update(chunk)
+                dst_fh.write(chunk)
+        if h.hexdigest() != exp_sha:
+            raise RuntimeError(f"Copy of {src_path} does not match the manifest sha256 (source changed during the build?)")
+        os.replace(tmp_dest, dest)
+        pending_tmp.remove(tmp_dest)
+        print(f"[OK] Copied {out_name} unchanged ({os.path.getsize(dest)} bytes) next to the zip")
+        sums.append((exp_sha, out_name))
+    with open(sums_path, "w", encoding="utf-8") as sf:
+        for sha, name in sums:
+            sf.write(f"{sha}  {name}\n")
+    print(f"[OK] Wrote {sums_path} ({len(sums)} file(s))")
 except Exception as exc:
-    try:
-        if os.path.exists(tmp_zip_path):
-            os.remove(tmp_zip_path)
-    except OSError:
-        pass
+    for _t in [tmp_zip_path] + pending_tmp:
+        try:
+            if os.path.exists(_t):
+                os.remove(_t)
+        except OSError:
+            pass
     sys.stderr.write(f"ERROR: {exc}\n")
     sys.exit(1)
 PY

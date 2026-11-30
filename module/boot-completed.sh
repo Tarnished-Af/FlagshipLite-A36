@@ -25,7 +25,8 @@ if pm list packages -d --user 0 "$SS_PKG" 2>/dev/null | grep -Fxq "package:$SS_P
   fi
 fi
 
-# Install bundled /data/app APKs on fresh/factory-reset installs (never downgrades).
+# Install the bundled /data/app APK (PhotoEditor) on fresh/factory-reset installs (never downgrades).
+# The OfflineLanguageModel APK is no longer bundled; it is a separate release file the user installs once.
 ensure_apk() {
   PKG="$1"
   TARGET_VER="$2"
@@ -41,7 +42,6 @@ ensure_apk() {
 }
 
 ensure_apk "com.sec.android.mimage.photoretouching" "390916100" "PhotoEditor_3.9.09.16.apk"
-ensure_apk "com.samsung.android.offline.languagemodel" "400119000" "OfflineLanguageModel_4.0.01.19.apk"
 
 # Grant missing runtime permissions (e.g. after cold-reboot reinstall of overlaid priv-apps).
 grant_if_missing() {
