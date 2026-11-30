@@ -12,8 +12,8 @@
 
 | Test | Change Tested | Observed Result (User-Reported) | Build Decision |
 | --- | --- | --- | --- |
-| **Test 1 — Graphics / Runtime libs** | Remove `system/lib64/libui.so`, `system/lib64/libgui.so`, or `system/lib64/libandroid_runtime.so` | **Live blur disappears** when any of these three libraries is removed. | **Keep all 3** (`libui.so`, `libgui.so`, `libandroid_runtime.so`) from the upstream `v1.0.7` archive. |
-| **Test 2 — C2PA library** | Remove `system/lib64/libC2paDps.camera.samsung.so` | **Visual Cloud Core (`com.samsung.android.visual.cloudcore`) crashes.** | **Keep** `libC2paDps.camera.samsung.so` from the upstream `v1.0.7` archive. |
+| **Test 1 — Graphics / Runtime libs** | Remove `system/lib64/libui.so`, `system/lib64/libgui.so`, or `system/lib64/libandroid_runtime.so` | **Live blur disappears** when any of these three libraries is removed. | **Keep all 3** (`libui.so`, `libgui.so`, `libandroid_runtime.so`) from the Galaxy S25 Ultra (`SM-S938B`, `S938BXXUCDZIF`) donor firmware. |
+| **Test 2 — C2PA library** | Remove `system/lib64/libC2paDps.camera.samsung.so` | **Visual Cloud Core (`com.samsung.android.visual.cloudcore`) crashes.** | **Keep** `libC2paDps.camera.samsung.so` from the Galaxy S25 Ultra (`SM-S938B`, `S938BXXUCDZIF`) donor firmware. |
 
 ## 2026-11-29 (Maintainer On-Device Test — SM-A366E `A366EXXUCDZIF`)
 
@@ -25,6 +25,15 @@
 - **Crash buffer:** Only contains the known stock `sem_daemon` message.
 - **Action cold-reboot cycle:** Passed (`SmartSuggestions` disabled then re-enabled, version `7.3.30.7`, no crash).
 
+## 2026-11-30 (Maintainer On-Device Test — SM-A366E `A366EXXUCDZIF`)
+
+- **Built zip flash (`1.11.2`):** Passed.
+- **Replaced XMLs & permissions:** All 4 replaced XMLs are active (sizes `622`, `1616`, `870`, and `436` bytes), with no "privileged permission" messages.
+- **Crash buffer:** Clean.
+- **Natural-language search:** After the cold-reboot reset the index was empty and MediaSearch had no media permissions (re-granted by hand in this test). With permissions granted, a newly taken photo was encoded and found by a Gallery search for its content (keyboard). Existing photos were not re-indexed during the test.
+- **`boot-completed.sh` permission grant:** With the three media permissions revoked, running the script by hand logged three 'Granted ... to com.samsung.mediasearch for user 0' lines and all three showed `granted=true`. Execution at boot after a cold-reboot re-root has not been verified yet.
+- **Interpreter:** Text translation works; live audio translation is still not working (unchanged; microphone permission is granted).
+
 ## Summary
-- All 4 `system/lib64/*.so` libraries (`libui.so`, `libgui.so`, `libandroid_runtime.so`, `libC2paDps.camera.samsung.so`) are **required** for full functionality and remain in `manifest.json` under `upstream`.
-- 34 AI-model files from the upstream archive are not shipped. 30 are byte-identical to stock A366EXXUCDZIF. The other 4 differ from stock: 2 objectremoval files (upstream v6.2; the phone's stock model is v6.3) and 2 ailassomatting files (not present in stock). The phone uses its own models. Verified on SM-A366E (A366EXXUCDZIF): Object Eraser and the AI selection tool work as before.
+- All 4 `system/lib64/*.so` libraries (`libui.so`, `libgui.so`, `libandroid_runtime.so`, `libC2paDps.camera.samsung.so`) are **required** for full functionality and remain in `manifest.json` under `donor.files`.
+- 34 AI-model files are not shipped. 30 are byte-identical to stock A366EXXUCDZIF. The other 4 differ from stock: 2 objectremoval files (v6.2; the phone's stock model is v6.3) and 2 ailassomatting files (not present in stock). The phone uses its own models. Verified on SM-A366E (A366EXXUCDZIF): Object Eraser and the AI selection tool work as before.

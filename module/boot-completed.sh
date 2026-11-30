@@ -43,4 +43,19 @@ ensure_apk() {
 ensure_apk "com.sec.android.mimage.photoretouching" "390916100" "PhotoEditor_3.9.09.16.apk"
 ensure_apk "com.samsung.android.offline.languagemodel" "400119000" "OfflineLanguageModel_4.0.01.19.apk"
 
+# Grant missing runtime permissions (e.g. after cold-reboot reinstall of overlaid priv-apps).
+grant_if_missing() {
+  [ -n "$2" ] && [ -n "$(pm path "$1" 2>/dev/null)" ] || return 0
+  dumpsys package "$1" 2>/dev/null | grep -Fq "${2}: granted=true" && return 0
+  if pm grant --user 0 "$1" "$2" >/dev/null 2>&1; then
+    log -t a36flagship "Granted $2 to $1 for user 0"
+  else
+    log -t a36flagship "Failed to grant $2 to $1 for user 0"
+  fi
+}
+
+grant_if_missing "com.samsung.mediasearch" "android.permission.READ_MEDIA_IMAGES"
+grant_if_missing "com.samsung.mediasearch" "android.permission.READ_MEDIA_VIDEO"
+grant_if_missing "com.samsung.mediasearch" "android.permission.ACCESS_MEDIA_LOCATION"
+
 exit 0

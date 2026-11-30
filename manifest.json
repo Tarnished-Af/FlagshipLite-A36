@@ -239,90 +239,100 @@
       "upstream_sha256": "74d22708265217e9e323d2617a75e69013f594586332a81bdc1e6659fdda6cc4"
     }
   ],
-  "upstream": [
-    {
-      "path": "system/lib64/libC2paDps.camera.samsung.so",
-      "type": "lib",
-      "size": 10556560,
-      "sha256": "25c8265fa1419ca446fdf52d114a430b870bdb38d8617b3a3215e66941a63d6e",
-      "elf_build_id": null,
-      "source": "upstream v1.0.7 archive",
-      "note": "Byte-identical to reference/a36toflagshipdev10007.zip; differs from stock A366EXXUCDZIF."
-    },
-    {
-      "path": "system/lib64/libandroid_runtime.so",
-      "type": "lib",
-      "size": 3271472,
-      "sha256": "94426b4178088372552ecbb35905bd4ebfe3ce726cbe751690b72c618e1c3125",
-      "elf_build_id": "dfd4a56b0073d988c738d7621305b61b",
-      "source": "upstream v1.0.7 archive",
-      "note": "Byte-identical to reference/a36toflagshipdev10007.zip; differs from stock A366EXXUCDZIF."
-    },
-    {
-      "path": "system/lib64/libgui.so",
-      "type": "lib",
-      "size": 2135728,
-      "sha256": "fdb8022f3534febf7347d326ad7f970ce0040e4ab5e01dd0738e90b8e2240383",
-      "elf_build_id": "d8b52bd7a99acd59874023f8b3dd94a1",
-      "source": "upstream v1.0.7 archive",
-      "note": "Byte-identical to reference/a36toflagshipdev10007.zip; differs from stock A366EXXUCDZIF."
-    },
-    {
-      "path": "system/lib64/libui.so",
-      "type": "lib",
-      "size": 444088,
-      "sha256": "30fc07ae3cb609b17c011675b18c862b20eed3fd20be8a50e539cb5ecf509958",
-      "elf_build_id": "2d42076f3fd51e7e485371fb00faff58",
-      "source": "upstream v1.0.7 archive",
-      "note": "Byte-identical to reference/a36toflagshipdev10007.zip; differs from stock A366EXXUCDZIF."
-    },
-    {
-      "path": "system/etc/permissions/privapp-permissions-com.samsung.android.aicore.xml",
-      "type": "xml",
-      "size": 508,
-      "sha256": "2869c5b76787f90c5b3c12a6780912bc20b0541602694c8fd0fc8ae4c029a18b",
-      "source": "upstream v1.0.7 archive",
-      "note": "upstream-only XML absent from stock A366EXXUCDZIF (byte-identical to upstream v1.0.7 archive)"
-    },
-    {
-      "path": "system/etc/permissions/privapp-permissions-com.samsung.android.app.interpreter.xml",
-      "type": "xml",
-      "size": 670,
-      "sha256": "bc01bc76a2df06c52a584d294ceccaa543cfbc813c83da9cbcf6669716982ba6",
-      "source": "upstream v1.0.7 archive",
-      "note": "upstream-only XML absent from stock A366EXXUCDZIF (byte-identical to upstream v1.0.7 archive)"
-    },
-    {
-      "path": "system/etc/permissions/privapp-permissions-com.samsung.android.hwresourceshare.xml",
-      "type": "xml",
-      "size": 2760,
-      "sha256": "f533373ad897ba844be71273ea74cf1b826c6ccf0f446048498a8f3e609db6ab",
-      "source": "upstream v1.0.7 archive",
-      "note": "upstream-only XML absent from stock A366EXXUCDZIF (byte-identical to upstream v1.0.7 archive)"
-    },
-    {
-      "path": "system/etc/permissions/privapp-permissions-com.samsung.mediasearch.xml",
-      "type": "xml",
-      "size": 1619,
-      "sha256": "e931be185b56e83224e8b0bbb99686e61ed0b40ddcc88d8d657ef60784b14325",
-      "source": "upstream v1.0.7 archive",
-      "note": "upstream-only XML absent from stock A366EXXUCDZIF (byte-identical to upstream v1.0.7 archive)"
-    },
-    {
-      "path": "system/etc/permissions/signature-permissions-com.samsung.android.app.interpreter.xml",
-      "type": "xml",
-      "size": 948,
-      "sha256": "08c562c51e173fa9f82457ed81cff029e75687f6775cadcb71b597f7614754e6",
-      "source": "upstream v1.0.7 archive",
-      "note": "upstream-only XML absent from stock A366EXXUCDZIF (byte-identical to upstream v1.0.7 archive)"
-    },
-    {
-      "path": "system/etc/sysconfig/preinstalled-packages-com.samsung.android.hwresourceshare.xml",
-      "type": "xml",
-      "size": 442,
-      "sha256": "d63c5947894d5ece0f3998f34958c3cc52128d0c529a7bc290f02fd9245b137f",
-      "source": "upstream v1.0.7 archive",
-      "note": "upstream-only XML absent from stock A366EXXUCDZIF (byte-identical to upstream v1.0.7 archive)"
-    }
-  ]
+  "donor": {
+    "model": "SM-S938B",
+    "version": "S938BXXUCDZIF/S938BOXMCDZIF/S938BXXUCDZIF/S938BXXUCDZIF",
+    "fingerprint": "samsung/pa3qxxx/qssi_64:17/CP2A.260605.016/S938BXXUCDZIF:user/release-keys",
+    "security_patch": "2026-09-05",
+    "files": [
+      {
+        "path": "system/lib64/libC2paDps.camera.samsung.so",
+        "type": "lib",
+        "size": 10556560,
+        "sha256": "25c8265fa1419ca446fdf52d114a430b870bdb38d8617b3a3215e66941a63d6e",
+        "elf_build_id": null,
+        "source": "SM-S938B S938BXXUCDZIF",
+        "note": "Byte-identical to SM-S938B S938BXXUCDZIF; differs from stock A366EXXUCDZIF."
+      },
+      {
+        "path": "system/lib64/libandroid_runtime.so",
+        "type": "lib",
+        "size": 3271472,
+        "sha256": "94426b4178088372552ecbb35905bd4ebfe3ce726cbe751690b72c618e1c3125",
+        "elf_build_id": "dfd4a56b0073d988c738d7621305b61b",
+        "source": "SM-S938B S938BXXUCDZIF",
+        "note": "Byte-identical to SM-S938B S938BXXUCDZIF; differs from stock A366EXXUCDZIF."
+      },
+      {
+        "path": "system/lib64/libgui.so",
+        "type": "lib",
+        "size": 2135728,
+        "sha256": "fdb8022f3534febf7347d326ad7f970ce0040e4ab5e01dd0738e90b8e2240383",
+        "elf_build_id": "d8b52bd7a99acd59874023f8b3dd94a1",
+        "source": "SM-S938B S938BXXUCDZIF",
+        "note": "Byte-identical to SM-S938B S938BXXUCDZIF; differs from stock A366EXXUCDZIF."
+      },
+      {
+        "path": "system/lib64/libui.so",
+        "type": "lib",
+        "size": 444088,
+        "sha256": "30fc07ae3cb609b17c011675b18c862b20eed3fd20be8a50e539cb5ecf509958",
+        "elf_build_id": "2d42076f3fd51e7e485371fb00faff58",
+        "source": "SM-S938B S938BXXUCDZIF",
+        "note": "Byte-identical to SM-S938B S938BXXUCDZIF; differs from stock A366EXXUCDZIF."
+      },
+      {
+        "path": "system/etc/permissions/privapp-permissions-com.samsung.android.aicore.xml",
+        "type": "xml",
+        "size": 508,
+        "sha256": "2869c5b76787f90c5b3c12a6780912bc20b0541602694c8fd0fc8ae4c029a18b",
+        "source": "SM-S938B S938BXXUCDZIF",
+        "note": "Donor XML absent from stock A366EXXUCDZIF; byte-identical to SM-S938B S938BXXUCDZIF."
+      },
+      {
+        "path": "system/etc/permissions/privapp-permissions-com.samsung.android.app.interpreter.xml",
+        "type": "xml",
+        "size": 622,
+        "sha256": "d08fe8d6b9134c4c694c0205fc86cb1617aba12f11218d1cc415b537ffa2b742",
+        "legacy_upstream_sha256": "bc01bc76a2df06c52a584d294ceccaa543cfbc813c83da9cbcf6669716982ba6",
+        "source": "SM-S938B S938BXXUCDZIF",
+        "note": "Donor XML absent from stock A366EXXUCDZIF; differs from legacy copy only in whitespace."
+      },
+      {
+        "path": "system/etc/permissions/privapp-permissions-com.samsung.android.hwresourceshare.xml",
+        "type": "xml",
+        "size": 2760,
+        "sha256": "f533373ad897ba844be71273ea74cf1b826c6ccf0f446048498a8f3e609db6ab",
+        "source": "SM-S938B S938BXXUCDZIF",
+        "note": "Donor XML absent from stock A366EXXUCDZIF; byte-identical to SM-S938B S938BXXUCDZIF."
+      },
+      {
+        "path": "system/etc/permissions/privapp-permissions-com.samsung.mediasearch.xml",
+        "type": "xml",
+        "size": 1616,
+        "sha256": "0e1981b706b25cf5c20eda8b7691e08eeaefa47ae6103f529baea8ffd89212ef",
+        "legacy_upstream_sha256": "e931be185b56e83224e8b0bbb99686e61ed0b40ddcc88d8d657ef60784b14325",
+        "source": "SM-S938B S938BXXUCDZIF",
+        "note": "Donor XML absent from stock A366EXXUCDZIF; differs from legacy copy only in whitespace."
+      },
+      {
+        "path": "system/etc/permissions/signature-permissions-com.samsung.android.app.interpreter.xml",
+        "type": "xml",
+        "size": 870,
+        "sha256": "32ef516780a5d071f14c299dc3972964a12cb57491182499b49824bb5e21ed7f",
+        "legacy_upstream_sha256": "08c562c51e173fa9f82457ed81cff029e75687f6775cadcb71b597f7614754e6",
+        "source": "SM-S938B S938BXXUCDZIF",
+        "note": "Donor XML absent from stock A366EXXUCDZIF; differs from legacy copy only in whitespace."
+      },
+      {
+        "path": "system/etc/sysconfig/preinstalled-packages-com.samsung.android.hwresourceshare.xml",
+        "type": "xml",
+        "size": 436,
+        "sha256": "11cff3228125df48fa4f8f5d99e0f8175899400404261da7cd301bdc97bff6cf",
+        "legacy_upstream_sha256": "d63c5947894d5ece0f3998f34958c3cc52128d0c529a7bc290f02fd9245b137f",
+        "source": "SM-S938B S938BXXUCDZIF",
+        "note": "Donor XML absent from stock A366EXXUCDZIF; differs from legacy copy only in whitespace."
+      }
+    ]
+  }
 }

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Assemble a flashable FlagshipLite-A36 KernelSU module zip from user-supplied
-# Samsung APKs and the upstream v1.0.7 archive, verifying every file against
-# manifest.json before packaging.
+# Samsung APKs and a Galaxy S25 Ultra (SM-S938B) donor firmware directory,
+# verifying every file against manifest.json before packaging.
 #
 # manifest.json Schema (schema_version = 2):
 #   - apkmirror: map of package -> APKMirror filename/variant metadata
@@ -11,10 +11,9 @@
 #       lib/arm64-v8a/ inside the verified MediaSearch APK and checked by
 #       size and sha256
 #   - generated_xmls (4): XML configs generated from verified APKs using
-#       aapt2/aapt and fixed AOSP XML templates (upstream_sha256 is stored
-#       strictly as a non-enforced reference)
-#   - upstream (10): 4 system/lib64/*.so + 6 XMLs taken from the user-supplied
-#       upstream v1.0.7 archive and verified by size and sha256
+#       aapt2/aapt and fixed AOSP XML templates
+#   - donor: donor firmware identity plus files (10: 4 system/lib64/*.so +
+#       6 XMLs) matched recursively in --donor-dir by size and sha256
 #
 # Dependencies (Linux):
 #   - POSIX sh
@@ -23,7 +22,7 @@
 #   - apksigner (preferred) or openssl (fallback for JAR v1 certs only)
 #
 # Usage:
-#   ./build.sh --apks <dir> --upstream <upstream.zip> --out <dir> [--force]
+#   ./build.sh --apks <dir> --donor-dir <dir> --out <dir> [--force]
 
 set -eu
 
@@ -33,18 +32,19 @@ MODULE_DIR="$SCRIPT_DIR/module"
 PATCH_FILE="$SCRIPT_DIR/patch/floating_feature.patch.tsv"
 
 APKS_DIR=""
-UPSTREAM_ZIP=""
+DONOR_DIR=""
 OUT_DIR=""
 FORCE=0
 
 usage() {
   cat <<'EOF'
-Usage: ./build.sh --apks <dir> --upstream <upstream.zip> --out <dir> [--force]
+Usage: ./build.sh --apks <dir> --donor-dir <dir> --out <dir> [--force]
 
 Options:
   --apks <dir>          Directory searched recursively for the 8 Samsung APKs
                         (matched by package name + versionCode via aapt2/aapt)
-  --upstream <zip>      Upstream v1.0.7 archive providing the 4 lib64 libs and 6 XMLs
+  --donor-dir <dir>     Directory searched recursively for the 4 lib64 libs and
+                        6 XMLs from donor firmware (matched by size + sha256)
   --out <dir>           Output directory for the assembled module zip
   --force, -f           Overwrite an existing output zip if present
   --help, -h            Show this help message
@@ -67,14 +67,18 @@ while [ "$#" -gt 0 ]; do
       APKS_DIR="${1#--apks=}"
       shift
       ;;
-    --upstream)
-      [ "$#" -ge 2 ] || die "--upstream requires an argument"
-      UPSTREAM_ZIP="$2"
+    --donor-dir)
+      [ "$#" -ge 2 ] || die "--donor-dir requires an argument"
+      DONOR_DIR="$2"
       shift 2
       ;;
-    --upstream=*)
-      UPSTREAM_ZIP="${1#--upstream=}"
+    --donor-dir=*)
+      DONOR_DIR="${1#--donor-dir=}"
       shift
+      ;;
+    --upstream|--upstream=*)
+      printf 'ERROR: --upstream: removed; see README (Supplying External Inputs)\n' >&2
+      exit 2
       ;;
     --out)
       [ "$#" -ge 2 ] || die "--out requires an argument"
@@ -101,11 +105,11 @@ while [ "$#" -gt 0 ]; do
 done
 
 [ -n "$APKS_DIR" ] || { usage >&2; die "Missing --apks <dir>"; }
-[ -n "$UPSTREAM_ZIP" ] || { usage >&2; die "Missing --upstream <upstream.zip>"; }
+[ -n "$DONOR_DIR" ] || { usage >&2; die "Missing --donor-dir <dir>"; }
 [ -n "$OUT_DIR" ] || { usage >&2; die "Missing --out <dir>"; }
 
 [ -d "$APKS_DIR" ] || die "--apks directory does not exist: $APKS_DIR"
-[ -f "$UPSTREAM_ZIP" ] || die "--upstream zip does not exist: $UPSTREAM_ZIP"
+[ -d "$DONOR_DIR" ] || die "--donor-dir directory does not exist: $DONOR_DIR"
 [ -f "$MANIFEST" ] || die "Missing manifest.json at: $MANIFEST"
 [ -d "$MODULE_DIR" ] || die "Missing module directory at: $MODULE_DIR"
 [ -f "$PATCH_FILE" ] || die "Missing patch file at: $PATCH_FILE"
@@ -140,7 +144,7 @@ fi
 
 mkdir -p "$OUT_DIR" || die "Cannot create output directory: $OUT_DIR"
 
-exec python3 - "$SCRIPT_DIR" "$MANIFEST" "$APKS_DIR" "$UPSTREAM_ZIP" "$OUT_ZIP" "$FORCE" "$AAPT_BIN" "$CERT_TOOL" <<'PY'
+exec python3 - "$SCRIPT_DIR" "$MANIFEST" "$APKS_DIR" "$DONOR_DIR" "$OUT_ZIP" "$FORCE" "$AAPT_BIN" "$CERT_TOOL" <<'PY'
 import hashlib
 import json
 import os
@@ -156,7 +160,7 @@ import zipfile
     repo_dir,
     manifest_path,
     apks_dir,
-    upstream_zip_path,
+    donor_dir,
     out_zip_path,
     force_str,
     aapt_bin,
@@ -174,10 +178,14 @@ with open(manifest_path, "r", encoding="utf-8") as f:
 apks_spec = manifest.get("apks", [])
 ms_libs_spec = manifest.get("mediasearch_libs", [])
 gen_xmls_spec = manifest.get("generated_xmls", [])
-upstream_spec = manifest.get("upstream", [])
+donor_obj = manifest.get("donor", {})
+donor_spec = donor_obj.get("files", []) if isinstance(donor_obj, dict) else []
 
 if not apks_spec:
     sys.stderr.write("ERROR: manifest.json contains no 'apks' entries\n")
+    sys.exit(1)
+if not donor_spec:
+    sys.stderr.write("ERROR: manifest.json contains no 'donor.files' entries\n")
     sys.exit(1)
 
 PKG_RE = re.compile(r"package:\s+name='([^']+)'\s+versionCode='([0-9]+)'")
@@ -378,7 +386,76 @@ def generate_preinstalled_packages_xml(apk_path, expected_pkg):
     return xml_text.encode("utf-8")
 
 
-# 1. Index all APKs in --apks recursively by (package, versionCode)
+# 1. Index and verify the 10 donor files in --donor-dir by size + sha256 (ignoring filenames)
+needed_by_size = {}
+for entry in donor_spec:
+    exp_size = int(entry["size"])
+    exp_sha = entry["sha256"].lower()
+    needed_by_size.setdefault(exp_size, set()).add(exp_sha)
+
+candidates_by_size = {}
+for root, dirs, files in os.walk(donor_dir, followlinks=True):
+    dirs.sort()
+    for name in sorted(files):
+        full_path = os.path.join(root, name)
+        if not os.path.isfile(full_path):
+            continue
+        try:
+            fsize = os.path.getsize(full_path)
+        except OSError:
+            continue
+        if fsize in needed_by_size:
+            candidates_by_size.setdefault(fsize, []).append(full_path)
+
+matched_by_key = {}
+mismatched_by_size = {}
+for fsize, expected_shas in needed_by_size.items():
+    remaining = set(expected_shas)
+    for cand in candidates_by_size.get(fsize, []):
+        if not remaining:
+            break
+        try:
+            actual_sha = sha256_file(cand)
+        except OSError:
+            continue
+        if actual_sha in remaining:
+            matched_by_key[(fsize, actual_sha)] = cand
+            remaining.remove(actual_sha)
+        else:
+            mismatched_by_size.setdefault(fsize, []).append((cand, actual_sha))
+
+resolved_donor = []
+missing_donor = []
+for entry in donor_spec:
+    dest_path = entry.get("module_path") or entry["path"]
+    exp_size = int(entry["size"])
+    exp_sha = entry["sha256"].lower()
+    matched_path = matched_by_key.get((exp_size, exp_sha))
+    if matched_path is None:
+        note = ""
+        seen_bad = mismatched_by_size.get(exp_size, [])
+        if seen_bad:
+            sample_path, sample_sha = seen_bad[0]
+            note = f"; size-matched file had different sha256: {sample_path} ({sample_sha})"
+        missing_donor.append(
+            f"{dest_path} (expected size={exp_size}, sha256={exp_sha}{note})"
+        )
+    else:
+        resolved_donor.append((dest_path, matched_path))
+
+if missing_donor:
+    sys.stderr.write(
+        f"ERROR: Missing donor file(s) (sha256 not found in {donor_dir}):\n"
+    )
+    for item in missing_donor:
+        sys.stderr.write(f"  - {item}\n")
+    sys.exit(1)
+
+for dest_path, matched_path in resolved_donor:
+    print(f"[OK] Donor {dest_path} <- {matched_path}")
+print(f"[OK] Verified {len(resolved_donor)} donor files from {donor_dir}")
+
+# 2. Index all APKs in --apks recursively by (package, versionCode)
 apk_candidates = {}
 all_apk_infos = []
 for root, dirs, files in os.walk(apks_dir, followlinks=True):
@@ -449,7 +526,7 @@ for entry in apks_spec:
     resolved_by_pkg[pkg] = matched_path
     resolved_src_paths.add(matched_path)
 
-# 2. Extract and verify MediaSearch .so libraries directly from MediaSearch APK
+# 3. Extract and verify MediaSearch .so libraries directly from MediaSearch APK
 extracted_ms_libs = []
 try:
     ms_by_apk = {}
@@ -484,7 +561,7 @@ except Exception as exc:
     sys.stderr.write(f"ERROR: {exc}\n")
     sys.exit(1)
 
-# 3. Generate the 4 reproducible XMLs from the verified APKs using aapt2/aapt
+# 4. Generate the 4 reproducible XMLs from the verified APKs using aapt2/aapt
 generated_xml_blobs = []
 try:
     for entry in gen_xmls_spec:
@@ -506,7 +583,7 @@ except Exception as exc:
     sys.stderr.write(f"ERROR: {exc}\n")
     sys.exit(1)
 
-# 4. Verify the 10 upstream entries inside --upstream zip and build output zip
+# 5. Build output zip from verified inputs
 module_dir = os.path.join(repo_dir, "module")
 patch_file = os.path.join(repo_dir, "patch", "floating_feature.patch.tsv")
 
@@ -523,33 +600,7 @@ tmp_fd, tmp_zip_path = tempfile.mkstemp(prefix=".FlagshipLite-build.", suffix=".
 os.close(tmp_fd)
 
 try:
-    with zipfile.ZipFile(upstream_zip_path, "r") as uzf, zipfile.ZipFile(
-        tmp_zip_path, "w", compression=zipfile.ZIP_DEFLATED, allowZip64=True
-    ) as ozf:
-        uzf_names = set(uzf.namelist())
-
-        # Verify every upstream payload entry first before copying large APKs
-        verified_upstream = []
-        for entry in upstream_spec:
-            rel_path = entry["path"]
-            exp_size = int(entry["size"])
-            exp_sha = entry["sha256"].lower()
-            if rel_path not in uzf_names:
-                raise RuntimeError(f"Missing payload file in upstream zip {upstream_zip_path}: {rel_path}")
-            raw = uzf.read(rel_path)
-            if len(raw) != exp_size:
-                raise RuntimeError(
-                    f"Size mismatch in upstream zip for {rel_path}: got {len(raw)}, expected {exp_size}"
-                )
-            actual_sha = hashlib.sha256(raw).hexdigest()
-            if actual_sha != exp_sha:
-                raise RuntimeError(
-                    f"SHA-256 mismatch in upstream zip for {rel_path}: got {actual_sha}, expected {exp_sha}"
-                )
-            verified_upstream.append((rel_path, raw))
-
-        print(f"[OK] Verified {len(verified_upstream)} upstream files from {upstream_zip_path}")
-
+    with zipfile.ZipFile(tmp_zip_path, "w", compression=zipfile.ZIP_DEFLATED, allowZip64=True) as ozf:
         # Write module/* at zip root
         for src_path, arc_name in module_files:
             zi = zipfile.ZipInfo(arc_name)
@@ -564,11 +615,12 @@ try:
         with open(patch_file, "rb") as fh:
             ozf.writestr(zi_patch, fh.read(), compress_type=zipfile.ZIP_DEFLATED)
 
-        # Write verified upstream payload (4 lib64 + 6 XMLs)
-        for rel_path, raw in verified_upstream:
+        # Write verified donor payload (4 lib64 + 6 XMLs)
+        for rel_path, src_path in resolved_donor:
             zi = zipfile.ZipInfo(rel_path)
             zi.external_attr = (0o100000 | 0o644) << 16
-            ozf.writestr(zi, raw, compress_type=zipfile.ZIP_DEFLATED)
+            with open(src_path, "rb") as fh:
+                ozf.writestr(zi, fh.read(), compress_type=zipfile.ZIP_DEFLATED)
 
         # Write extracted MediaSearch libs (4 .so)
         for rel_path, raw in extracted_ms_libs:

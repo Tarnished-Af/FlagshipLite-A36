@@ -7,7 +7,7 @@ Based on enderbk0/a36toflagship v1.0.7 and inspired by ducthoe/A56-To-Flagship
 A cleaned KernelSU module layout for the Samsung Galaxy A36 5G (`SM-A366E`, `A366EXXUCDZIF`, One UI 9 / Android 17) focusing on Galaxy AI Core, Photo Assist, Now Brief, Interpreter (text translation), Camera/HW Share, Semantic Media Search, Live Blur, HighEnd launcher animations, and AOD fullscreen/clock transition.
 
 > **No Samsung files are included in this repository.**
-> This repository contains only the module scripts (`module/`), `build.sh`, `tests/`, documentation (`docs/`), `patch/floating_feature.patch.tsv`, and `manifest.json` describing the required external Samsung APKs and hash-verified upstream files.
+> This repository contains only the module scripts (`module/`), `build.sh`, `tests/`, documentation (`docs/`), `patch/floating_feature.patch.tsv`, and `manifest.json` describing the required external Samsung APKs and hash-verified donor firmware files.
 
 ## Device, Firmware & Requirements
 
@@ -30,13 +30,35 @@ See [`docs/tested-on.md`](docs/tested-on.md) for the tested device and reboot en
 
 Because no Samsung binaries are distributed here, you must supply two external inputs:
 
-### 1. Upstream `v1.0.7` Archive
+### 1. Donor firmware: Samsung Galaxy S25 Ultra (SM-S938B), build S938BXXUCDZIF
 
-| Archive Name | Size (bytes) | SHA-256 |
+- **Model:** `SM-S938B`
+- **Version:** `S938BXXUCDZIF/S938BOXMCDZIF/S938BXXUCDZIF/S938BXXUCDZIF`
+- **Fingerprint:** `samsung/pa3qxxx/qssi_64:17/CP2A.260605.016/S938BXXUCDZIF:user/release-keys`
+- **Security Patch:** `2026-09-05`
+
+Download that firmware yourself with a tool of your choice (for example `samloader`):
+
+```sh
+samloader check-update -m SM-S938B -r INS --all
+# pick version "S938BXXUCDZIF/S938BOXMCDZIF/S938BXXUCDZIF/S938BXXUCDZIF"
+samloader download -m SM-S938B -r INS -v "S938BXXUCDZIF/S938BOXMCDZIF/S938BXXUCDZIF/S938BXXUCDZIF" -d <dir>
+```
+
+(Check `samloader download --help` if unsure.) Extract the 10 files below from the `system` partition and put them in any folder (nested subdirectories or arbitrary filenames are fine; `build.sh --donor-dir` finds them recursively by size and SHA-256). Samsung may remove old builds from its servers, so the hashes are the contract; any firmware that yields the same hashes works. See [`docs/donor-firmware.md#extracting-the-10-files-linux`](docs/donor-firmware.md#extracting-the-10-files-linux) for the Linux extraction steps and [`docs/donor-firmware.md`](docs/donor-firmware.md) for donor comparison details.
+
+| Module Path | Size (bytes) | SHA-256 |
 | --- | --- | --- |
-| `a36toflagshipdev10007.zip` | `1709516515` | `52e87d466881769a4fe6d8687643d9cc84a4a10320af233dd603a3af426775f4` |
-
-Obtain `v1.0.7` of the module archive from the upstream author (`https://github.com/enderbk0/a36toflagship`); verify by name, size and sha256 above. **10 files still come from the upstream v1.0.7 archive, hash-verified** (4 `system/lib64/*.so` libraries and 6 XML configs listed under `upstream` in `manifest.json`).
+| `system/lib64/libC2paDps.camera.samsung.so` | `10556560` | `25c8265fa1419ca446fdf52d114a430b870bdb38d8617b3a3215e66941a63d6e` |
+| `system/lib64/libandroid_runtime.so` | `3271472` | `94426b4178088372552ecbb35905bd4ebfe3ce726cbe751690b72c618e1c3125` |
+| `system/lib64/libgui.so` | `2135728` | `fdb8022f3534febf7347d326ad7f970ce0040e4ab5e01dd0738e90b8e2240383` |
+| `system/lib64/libui.so` | `444088` | `30fc07ae3cb609b17c011675b18c862b20eed3fd20be8a50e539cb5ecf509958` |
+| `system/etc/permissions/privapp-permissions-com.samsung.android.aicore.xml` | `508` | `2869c5b76787f90c5b3c12a6780912bc20b0541602694c8fd0fc8ae4c029a18b` |
+| `system/etc/permissions/privapp-permissions-com.samsung.android.app.interpreter.xml` | `622` | `d08fe8d6b9134c4c694c0205fc86cb1617aba12f11218d1cc415b537ffa2b742` |
+| `system/etc/permissions/privapp-permissions-com.samsung.android.hwresourceshare.xml` | `2760` | `f533373ad897ba844be71273ea74cf1b826c6ccf0f446048498a8f3e609db6ab` |
+| `system/etc/permissions/privapp-permissions-com.samsung.mediasearch.xml` | `1616` | `0e1981b706b25cf5c20eda8b7691e08eeaefa47ae6103f529baea8ffd89212ef` |
+| `system/etc/permissions/signature-permissions-com.samsung.android.app.interpreter.xml` | `870` | `32ef516780a5d071f14c299dc3972964a12cb57491182499b49824bb5e21ed7f` |
+| `system/etc/sysconfig/preinstalled-packages-com.samsung.android.hwresourceshare.xml` | `436` | `11cff3228125df48fa4f8f5d99e0f8175899400404261da7cd301bdc97bff6cf` |
 
 ### 2. Required Samsung APKs
 
@@ -63,10 +85,10 @@ All 8 APKs verify under APK Signature Scheme v3 with Samsung signing certificate
 Runs on Linux and macOS; requires POSIX `sh`, `python3`, `aapt2` (or `aapt`), and `apksigner` (or `openssl`).
 
 ```sh
-./build.sh --apks /path/to/apks --upstream /path/to/a36toflagshipdev10007.zip --out /path/to/output
+./build.sh --apks /path/to/apks --donor-dir /path/to/donor --out /path/to/output
 ```
 
-`build.sh` verifies every APK's `package`, `versionCode`, byte size, SHA-256, and `apksigner` certificate against [`manifest.json`](manifest.json), extracts and SHA-256 verifies the 4 `MediaSearch` `.so` libraries from `MediaSearch.apk`, generates the 4 reproducible XMLs with `aapt2`, verifies the 10 upstream files inside `--upstream` against [`manifest.json`](manifest.json), refuses to overwrite an existing output zip unless `--force` is passed, and creates a Zip64-enabled module archive without modifying any input files. See [`docs/manifest-schema.md`](docs/manifest-schema.md) and [`docs/xml-generator.md`](docs/xml-generator.md) for schema and XML generation details.
+`build.sh` verifies every APK's `package`, `versionCode`, byte size, SHA-256, and `apksigner` certificate against [`manifest.json`](manifest.json), extracts and SHA-256 verifies the 4 `MediaSearch` `.so` libraries from `MediaSearch.apk`, generates the 4 reproducible XMLs with `aapt2`, verifies the 10 donor files inside `--donor-dir` against [`manifest.json`](manifest.json), refuses to overwrite an existing output zip unless `--force` is passed, and creates a Zip64-enabled module archive without modifying any input files. See [`docs/manifest-schema.md`](docs/manifest-schema.md) and [`docs/xml-generator.md`](docs/xml-generator.md) for schema and XML generation details.
 
 ## Installation & Reboot Workflow
 
@@ -105,16 +127,16 @@ Keep global **Umount modules = ON** in KernelSU Manager, and set **Umount module
 - **34 AI-model files dropped (`system/etc/{ailasso,ailassomatting,inpainting,objectremoval,reflectionremoval,shadowremoval,style_transfer}`):**
   - 30 `.tflite`/`.info` files are byte-identical to stock `A366EXXUCDZIF` and do not need to be overlaid.
   - 2 `objectremoval` files (`12-12_PhotoEditor_ObjectEraser_v6.2.tflite`, `objecteraser.info`) and 2 `ailassomatting` files (`12-31_PhotoEditor_AILassoMatting_v7.0.tflite`, `ailassomatting.info`) are omitted; verified on SM-A366E (A366EXXUCDZIF): Object Eraser (stock v6.3) and the AI selection tool work as before.
-- **`MediaSearch` native libraries extracted from APK:** The 4 `.so` libraries (`libmediasearch.so`, `libsentencepiece.so`, `libsse_semantic.so`, `libtensorflowlite_jni.so`) are extracted directly from `lib/arm64-v8a/` inside the user's `MediaSearch.apk` into `system/priv-app/MediaSearch/lib/arm64/` and SHA-256 verified rather than pulled from the upstream zip.
+- **`MediaSearch` native libraries extracted from APK:** The 4 `.so` libraries (`libmediasearch.so`, `libsentencepiece.so`, `libsse_semantic.so`, `libtensorflowlite_jni.so`) are extracted directly from `lib/arm64-v8a/` inside the user's `MediaSearch.apk` into `system/priv-app/MediaSearch/lib/arm64/` and SHA-256 verified rather than pulled from a separate archive.
 - **4 XMLs generated from APKs:** `default-permissions-com.samsung.mediasearch.xml` and `preinstalled-packages-com.samsung.{android.aicore,android.app.interpreter,mediasearch}.xml` are generated by `build.sh` using `aapt2` and fixed AOSP templates.
 - **On-device `floating_feature.xml` patching:** No Samsung `floating_feature.xml` is stored in the repo or module zip. At flash time, `module/customize.sh` patches the phone's own `/system/etc/floating_feature.xml` using `patch/floating_feature.patch.tsv` (36 keys differing from stock `A366EXXUCDZIF`), validates well-formedness and key state, sets `u:object_r:system_file:s0`, and aborts cleanly on any error before deleting the temporary patch table.
-- **Stock-identical XMLs dropped:** 6 XML overlays identical in content to stock `A366EXXUCDZIF` (`smartsuggestions` x4, `photoretouching` x2) are omitted; only the 10 active XMLs (`4` generated + `6` upstream) are included.
+- **Stock-identical XMLs dropped:** 6 XML overlays identical in content to stock `A366EXXUCDZIF` (`smartsuggestions` x4, `photoretouching` x2) are omitted; only the 10 active XMLs (`4` generated + `6` donor) are included.
 - **Updated `PhotoEditor` & full `OfflineLanguageModel` via `assets/apks/`:** `PhotoEditor` (`3.9.09.16`) and the full `OfflineLanguageModel` (`4.0.01.19`, 3.13 GB) are staged at `assets/apks/PhotoEditor_3.9.09.16.apk` and `assets/apks/OfflineLanguageModel_4.0.01.19.apk` and installed to `/data/app/` on rooted boot by `module/boot-completed.sh` (never downgrading).
-- **Safe cold-reboot automation, properties & SELinux setup:** `module/action.sh` disables `com.samsung.android.smartsuggestions` for user 0 before planned cold reboots so stock boot stays clean, and `module/boot-completed.sh` re-enables it on the next rooted boot. `module/system.prop` is byte-identical to the upstream file (5 property lines) and enables surface blur and wide color properties, and `module/customize.sh` sets `system_file` / `system_lib_file` SELinux contexts.
+- **Safe cold-reboot automation, properties & SELinux setup:** `module/action.sh` disables `com.samsung.android.smartsuggestions` for user 0 before planned cold reboots so stock boot stays clean, and `module/boot-completed.sh` re-enables it on the next rooted boot and also grants missing `MediaSearch` runtime permissions (added in 1.11.2; verified by running the script by hand, boot-time execution after a cold-reboot re-root is not yet verified). `module/system.prop` is byte-identical to the upstream file (5 property lines) and enables surface blur and wide color properties, and `module/customize.sh` sets `system_file` / `system_lib_file` SELinux contexts.
 
 ## Known Issues
 
-- **Upstream binary dependency:** 10 files still come from the upstream v1.0.7 archive, hash-verified (4 `system/lib64/*.so` libraries confirmed required in on-device phone tests + 6 XML configs).
+- **Donor firmware dependency:** 10 files come from the Galaxy S25 Ultra (`SM-S938B`, `S938BXXUCDZIF`) donor firmware, hash-verified (4 `system/lib64/*.so` libraries confirmed required in on-device phone tests + 6 XML configs).
 - **Lockscreen clock water-drop blur:** Enabling the water-drop glass blur toggle blurs the full lockscreen wallpaper instead of clipping to clock glyphs; keep the water-drop toggle OFF (general system blur works normally).
 - **Call Screening kept OFF:** Live Call Screening TTS produces silence on the remote call leg due to Qualcomm audio HAL mode handling (Direct Voicemail and Text Call work normally).
 - **Interpreter live audio translation:** Interpreter live audio translation does not work; text translation works.
@@ -128,7 +150,7 @@ See [`docs/known-issues.md`](docs/known-issues.md) for technical details and [`d
 
 - Upstream: enderbk0/a36toflagship v1.0.7 (https://github.com/enderbk0/a36toflagship)
 - Inspiration: `ducthoe/A56-To-Flagship` project
-- Note: The 4 graphics/C2PA libraries (`libui.so`, `libgui.so`, `libandroid_runtime.so`, `libC2paDps.camera.samsung.so`) in the upstream archive were reported by its author to come from a Galaxy S25 Ultra.
+- Note: The 4 graphics/C2PA libraries (`libui.so`, `libgui.so`, `libandroid_runtime.so`, `libC2paDps.camera.samsung.so`) were verified byte-identical to the Galaxy S25 Ultra firmware `S938BXXUCDZIF`.
 - See [`NOTICE.md`](NOTICE.md) and [`LICENSE`](LICENSE).
 
 ## Disclaimer

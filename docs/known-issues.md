@@ -1,7 +1,7 @@
 # Known Issues & Limitations
 
-## 1. Upstream Binary Dependency
-- **10 files still come from the upstream v1.0.7 archive, hash-verified**:
+## 1. Donor Firmware Dependency
+- **10 files come from the Galaxy S25 Ultra (`SM-S938B`, `S938BXXUCDZIF`) donor firmware, hash-verified** (see [Donor Firmware](donor-firmware.md)):
   - 4 `system/lib64/*.so` libraries (`libui.so`, `libgui.so`, `libandroid_runtime.so`, `libC2paDps.camera.samsung.so`), all verified as required by user-reported on-device ablation tests ([Phone Tests](phone-tests.md)).
   - 6 XML permission/sysconfig configs whose full contents cannot be reconstructed solely from APK manifests via `aapt2` (`privapp-permissions` x4, `signature-permissions-com.samsung.android.app.interpreter.xml`, `preinstalled-packages-com.samsung.android.hwresourceshare.xml`).
 
@@ -37,3 +37,13 @@
 ## 7. Interpreter Live Audio Translation
 - **Symptom:** Interpreter live audio translation does not work on the maintainer's phone; text translation works.
 - **Status:** Not yet investigated; unknown whether it also fails on stock.
+
+## 8. Cold Reboot Resets Module-Provided Apps
+- **Cause:** Any cold reboot boots into stock `/system`, where `MediaSearch` (`com.samsung.mediasearch` under `/system/priv-app/MediaSearch`) does not exist. Android removes the missing package and wipes its app data; on the next rooted boot it is installed fresh.
+- **Effects:**
+  - After the reset, new photos are indexed right away. Existing local photos were not re-indexed during testing, so natural-language Gallery search finds only photos taken after the reset until the app indexes the rest.
+  - The on-device search covers only photos stored on the phone; photos removed by a cloud "free up storage" cannot be indexed.
+  - Runtime permissions (`READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, `ACCESS_MEDIA_LOCATION`) are granted again automatically on rooted boot by `module/boot-completed.sh`. The grants were verified by running the script by hand (all three showed `granted=true`); execution at boot after a cold-reboot re-root is not yet verified.
+  - Settings stored by the app are lost.
+  - `Interpreter` is not affected (its data survived).
+- **Unplanned cold-reboot note:** An unplanned cold reboot occurred once (boot reason `reboot,rollback_staged_install(vendor.fingerprint-default)`) after four soft reboots within about 15 minutes. No relation to the module's libraries was found; avoid repeated back-to-back soft reboots.

@@ -1,6 +1,6 @@
 # XML Generator (`build.sh`)
 
-`build.sh` generates **4 XML configuration files** directly from the user-supplied, verified APKs instead of copying them from the upstream `v1.0.7` archive. No Samsung XML templates are stored in this repository; `build.sh` uses fixed AOSP XML formatting templates populated from `aapt2` (or `aapt`) inspection output.
+`build.sh` generates **4 XML configuration files** directly from the user-supplied, verified APKs instead of requiring them from an external archive. No Samsung XML templates are stored in this repository; `build.sh` uses fixed AOSP XML formatting templates populated from `aapt2` (or `aapt`) inspection output.
 
 ## Generated Files (4)
 
@@ -52,5 +52,5 @@
    ```
 
 ## Semantic vs Byte Equivalence
-- Generated XMLs are compared **semantically** (parsed XML root tag, package attribute, and permission/user-type tag sets) rather than byte-for-byte against `upstream_sha256` (whitespace, XML declaration casing, and attribute quoting differ slightly across upstream XMLs while representing the identical permission and user-type sets).
-- The 6 remaining XMLs (`privapp-permissions-*` x4, `signature-permissions-com.samsung.android.app.interpreter.xml`, `preinstalled-packages-com.samsung.android.hwresourceshare.xml`) include permissions or Doze/Data-Saver tags not derivable solely from `AndroidManifest.xml` via `aapt2`, so they remain in `manifest.json["upstream"]`.
+- Generated XMLs are compared **semantically** (parsed XML root tag, package attribute, and permission/user-type tag sets) rather than byte-for-byte against `upstream_sha256` (whitespace, XML declaration casing, and attribute quoting differ slightly across reference XMLs while representing the identical permission and user-type sets).
+- The 6 remaining XMLs (`privapp-permissions-*` x4, `signature-permissions-com.samsung.android.app.interpreter.xml`, `preinstalled-packages-com.samsung.android.hwresourceshare.xml`) include permissions or Doze/Data-Saver tags not derivable solely from `AndroidManifest.xml` via `aapt2`, so they remain in `manifest.json["donor"]["files"]`.
