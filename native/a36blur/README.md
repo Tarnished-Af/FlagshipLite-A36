@@ -11,7 +11,9 @@ startup for old RenderScript code; our file takes that name, and its `JNI_OnLoad
 The Java names and the struct layout come from inspecting A366EXXUCDZIF and S938BXXUCDZIF.
 
 Left out: shaped (path) blur, blur clamp, layer colour curve and the magnifier.
-RenderScript scripts that need the original `libcompiler_rt.so` will not work while this is active.
+The file also carries LLVM's open-source compiler-rt builtins (Apache-2.0 with LLVM exception), like
+the original. Checked against the A366EXXUCDZIF files: only x87 helpers, `__enable_execute_stack`
+and `__gcc_personality_v0` are left out, and none of the libraries that name the file import from it.
 
 - `sh build.sh` builds the test module zip into `dist/`.
 - `sh build.sh test` checks the Java side in a desktop JVM.

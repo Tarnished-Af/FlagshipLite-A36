@@ -12,9 +12,11 @@ sum() { sha256sum "$1" 2>/dev/null | cut -d' ' -f1; }
   grep -q libcompiler_rt.so "/proc/$(pidof zygote64)/maps" ||
   abort "! Android does not load libcompiler_rt.so at startup. Nothing was changed."
 
-# Our file stands in for the original, so nothing else may depend on it.
-users=$(grep -l libcompiler_rt.so $LIB/*.so /system_ext/lib64/*.so /vendor/lib64/*.so /product/lib64/*.so 2>/dev/null | grep -v '/libcompiler_rt.so$')
-[ -z "$users" ] || { ui_print "$users"; abort "! These files need the original libcompiler_rt.so. Nothing was changed."; }
+# Our file carries the same open-source helper functions as the original. These
+# three only mention its name and were checked; stop if anything else does.
+users=$(grep -l libcompiler_rt.so $LIB/*.so /system_ext/lib64/*.so /vendor/lib64/*.so /product/lib64/*.so 2>/dev/null |
+  grep -vE '/(libcompiler_rt|libRSCpuRef|libgraphicsenv)\.so$')
+[ -z "$users" ] || { ui_print "$users"; abort "! These files also use libcompiler_rt.so. Nothing was changed."; }
 
 set_perm_recursive "$MODPATH" 0 0 0755 0644
 set_perm "$MODPATH/system/lib64/libcompiler_rt.so" 0 0 0644 u:object_r:system_lib_file:s0
