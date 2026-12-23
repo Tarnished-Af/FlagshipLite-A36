@@ -1,0 +1,6 @@
+#include <stdio.h>
+#include <stdarg.h>
+#include <stdint.h>
+int __android_log_print(int p,const char*t,const char*f,...){va_list a;va_start(a,f);printf("[%d %s] ",p,t);vprintf(f,a);puts("");fflush(stdout);return 0;}
+static int n; void*g(void*tx,void*const*sc,char**v)__asm__("_ZN7android21SurfaceComposerClient11Transaction14setBlurRegionsERKNS_2spINS_14SurfaceControlEEERKNSt3__16vectorINS_10BlurRegionENS7_9allocatorIS9_EEEE");
+void*g(void*tx,void*const*sc,char**v){if(n++>3)return tx;long k=(v[1]-v[0])/0x90;printf("tx=%p sc=%p count=%ld cap_ok=%d\n",tx,*sc,k,v[1]==v[2]);for(long i=0;i<k&&i<2;i++){char*b=v[0]+i*0x90;printf(" r=%u",*(uint32_t*)b);for(int o=4;o<0x28;o+=4)printf(" %g",*(float*)(b+o));printf(" |");for(int o=0x28;o<0x48;o+=4)printf(" %d",*(int*)(b+o));printf(" |");for(int o=0x48;o<0x78;o+=4)printf(" %g",*(float*)(b+o));printf(" | %p %p\n",*(void**)(b+0x78),*(void**)(b+0x80));}fflush(stdout);return tx;}

@@ -1,0 +1,157 @@
+/*
+ * a36blur - fills in SurfaceControl.nativeSetBlurRegionsEx on phones whose
+ * libandroid_runtime.so ships it as an empty function.
+ *
+ * The zygote loads this file through System.loadLibrary("compiler_rt"), which
+ * calls JNI_OnLoad below. It registers our own version of the method, which
+ * turns the Java blur description into BlurRegion structs and hands them to
+ * the phone's own libgui. No system library is modified.
+ */
+#include <jni.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define TAG "a36blur"
+#define LOGI(...) __android_log_print(4, TAG, __VA_ARGS__)
+#define LOGE(...) __android_log_print(6, TAG, __VA_ARGS__)
+
+extern int __android_log_print(int prio, const char *tag, const char *fmt, ...);
+extern void *calloc(size_t n, size_t size);
+extern void free(void *p);
+
+/* std::vector as laid out by libc++ */
+struct vec { void *begin, *end, *cap; };
+
+/* android::BlurRegion on this firmware */
+struct blur_region {
+    uint32_t radius;
+    float corners[8];
+    float alpha;
+    int32_t rect[4];
+    int32_t clip[4];
+    float curve[6];      /* minX minY maxX maxY bias saturation */
+    float bg[3];         /* amount minLevel maxLevel */
+    float gradient[3];   /* amount pivotPercent direction */
+    struct vec path;     /* serialized shape; always empty here */
+};
+_Static_assert(offsetof(struct blur_region, alpha) == 0x24, "alpha");
+_Static_assert(offsetof(struct blur_region, curve) == 0x48, "curve");
+_Static_assert(offsetof(struct blur_region, bg) == 0x60, "bg");
+_Static_assert(offsetof(struct blur_region, path) == 0x78, "path");
+_Static_assert(sizeof(struct blur_region) == 0x90, "size");
+
+/* SurfaceComposerClient::Transaction::setBlurRegions(
+ *     const sp<SurfaceControl>&, const std::vector<BlurRegion>&) in libgui */
+extern void *set_blur_regions(void *transaction, void *const *surface, const struct vec *regions)
+    __asm__("_ZN7android21SurfaceComposerClient11Transaction14setBlurRegionsERKNS_2spINS_14SurfaceControlEEE"
+            "RKNSt3__16vectorINS_10BlurRegionENS7_9allocatorIS9_EEEE");
+
+static jmethodID m_radius, m_corners, m_alpha, m_rect, m_clip, m_curve, m_gradient, m_bg;
+static jfieldID f_rect[4], f_curve[6], f_bg[3], f_gradient[3];
+static int logged;
+
+static void read_ints(JNIEnv *env, jobject region, jmethodID getter, const jfieldID *f, int32_t *out) {
+    jobject o = (*env)->CallObjectMethod(env, region, getter);
+    if (!o) return;
+    for (int i = 0; i < 4; i++) out[i] = (*env)->GetIntField(env, o, f[i]);
+}
+
+static void read_floats(JNIEnv *env, jobject region, jmethodID getter, const jfieldID *f, int n, float *out) {
+    jobject o = (*env)->CallObjectMethod(env, region, getter);
+    if (!o) return;
+    for (int i = 0; i < n; i++) out[i] = (*env)->GetFloatField(env, o, f[i]);
+}
+
+static void set_regions(JNIEnv *env, jclass clazz, jlong tx, jlong sc, jobjectArray regions) {
+    (void)clazz;
+    if (!tx || !sc) return;
+    jsize n = regions ? (*env)->GetArrayLength(env, regions) : 0;
+    struct blur_region *r = n > 0 ? calloc((size_t)n, sizeof(*r)) : NULL;
+    if (n > 0 && !r) return;
+
+    int used = 0;
+    for (jsize i = 0; i < n; i++) {
+        if ((*env)->PushLocalFrame(env, 16)) break;
+        jobject o = (*env)->GetObjectArrayElement(env, regions, i);
+        if (o) {
+            struct blur_region *b = &r[used++];
+            /* What "not set" means for each effect. */
+            b->curve[2] = b->curve[3] = 255.0f;
+            b->bg[2] = 1.0f;
+            b->gradient[1] = 1.0f;
+
+            b->radius = (uint32_t)(*env)->CallIntMethod(env, o, m_radius);
+            b->alpha = (*env)->CallFloatMethod(env, o, m_alpha);
+            jfloatArray c = (*env)->CallObjectMethod(env, o, m_corners);
+            if (c && (*env)->GetArrayLength(env, c) >= 8)
+                (*env)->GetFloatArrayRegion(env, c, 0, 8, b->corners);
+            read_ints(env, o, m_rect, f_rect, b->rect);
+            read_ints(env, o, m_clip, f_rect, b->clip);
+            read_floats(env, o, m_curve, f_curve, 6, b->curve);
+            read_floats(env, o, m_bg, f_bg, 3, b->bg);
+            read_floats(env, o, m_gradient, f_gradient, 3, b->gradient);
+        }
+        (*env)->PopLocalFrame(env, NULL);
+        if ((*env)->ExceptionCheck(env)) { free(r); return; }
+    }
+
+    if (used && !logged) {
+        logged = 1;
+        LOGI("first blur: regions=%d radius=%u alpha=%.2f rect=%d,%d,%d,%d", used, r[0].radius,
+             (double)r[0].alpha, r[0].rect[0], r[0].rect[1], r[0].rect[2], r[0].rect[3]);
+    }
+    void *surface = (void *)(uintptr_t)sc;
+    struct vec v = { r, r + used, r + used };
+    set_blur_regions((void *)(uintptr_t)tx, &surface, &v);
+    free(r);
+}
+
+static int get_fields(JNIEnv *env, const char *cls, const char *type, const char *const *names, int n, jfieldID *out) {
+    jclass c = (*env)->FindClass(env, cls);
+    if (!c) return 0;
+    for (int i = 0; i < n; i++)
+        if (!(out[i] = (*env)->GetFieldID(env, c, names[i], type))) return 0;
+    return 1;
+}
+
+static int setup(JNIEnv *env) {
+    static const char *const rect[] = {"left", "top", "right", "bottom"};
+    static const char *const curve[] = {"mMinX", "mMinY", "mMaxX", "mMaxY", "mCurveBias", "mSaturation"};
+    static const char *const bg[] = {"mAmount", "mMinLevel", "mMaxLevel"};
+    static const char *const gradient[] = {"mPercent", "mPivotPercent", "mDirection"};
+    static const JNINativeMethod method = {
+        "nativeSetBlurRegionsEx", "(JJ[Landroid/view/SemBlurRegionData;)V", (void *)set_regions};
+
+    jclass c = (*env)->FindClass(env, "android/view/SemBlurRegionData");
+    if (!c) return 0;
+    if (!(m_radius = (*env)->GetMethodID(env, c, "getBlurRadius", "()I"))) return 0;
+    if (!(m_corners = (*env)->GetMethodID(env, c, "getCornerRadii", "()[F"))) return 0;
+    if (!(m_alpha = (*env)->GetMethodID(env, c, "getAlpha", "()F"))) return 0;
+    if (!(m_rect = (*env)->GetMethodID(env, c, "getRect", "()Landroid/graphics/Rect;"))) return 0;
+    if (!(m_clip = (*env)->GetMethodID(env, c, "getClipRect", "()Landroid/graphics/Rect;"))) return 0;
+    if (!(m_curve = (*env)->GetMethodID(env, c, "getColorCurve", "()Landroid/view/SemBlurInfo$ColorCurve;"))) return 0;
+    if (!(m_gradient = (*env)->GetMethodID(env, c, "getBlurGradient", "()Landroid/view/SemBlurInfo$BlurGradient;"))) return 0;
+    if (!(m_bg = (*env)->GetMethodID(env, c, "getBGColorAdjustment", "()Landroid/view/SemBlurInfo$BGColorAdjustment;"))) return 0;
+
+    if (!get_fields(env, "android/graphics/Rect", "I", rect, 4, f_rect)) return 0;
+    if (!get_fields(env, "android/view/SemBlurInfo$ColorCurve", "F", curve, 6, f_curve)) return 0;
+    if (!get_fields(env, "android/view/SemBlurInfo$BGColorAdjustment", "F", bg, 3, f_bg)) return 0;
+    if (!get_fields(env, "android/view/SemBlurInfo$BlurGradient", "F", gradient, 3, f_gradient)) return 0;
+
+    c = (*env)->FindClass(env, "android/view/SurfaceControl");
+    return c && (*env)->RegisterNatives(env, c, &method, 1) == JNI_OK;
+}
+
+__attribute__((visibility("default"))) jint JNI_OnLoad(JavaVM *vm, void *reserved) {
+    (void)reserved;
+    JNIEnv *env = NULL;
+    if ((*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK) return JNI_VERSION_1_6;
+    if (setup(env)) {
+        LOGI("blur regions enabled");
+    } else {
+        /* Leave the phone as it was rather than stop it from starting. */
+        if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionDescribe(env); (*env)->ExceptionClear(env); }
+        LOGE("this firmware has a different blur interface; nothing changed");
+    }
+    return JNI_VERSION_1_6;
+}
