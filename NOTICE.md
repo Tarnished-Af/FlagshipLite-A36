@@ -22,3 +22,6 @@ Samsung and Galaxy are trademarks of Samsung Electronics Co., Ltd. This project 
 
 - The four libraries come from official Samsung Galaxy S25 Ultra firmware (`SM-S938B`, `S938BXXUCDZIF`; see [`docs/donor-firmware.md`](docs/donor-firmware.md)). No upstream file is used at build time.
 - No libraries, APKs or built zips are stored in this repository. Prebuilt files contain unmodified files from official Samsung firmware/apps.
+
+The live blur file `native/prebuilt/libcompiler_rt.so` contains our own code and the builtins from
+LLVM compiler-rt (Apache-2.0 with LLVM exception). `native/include/jni.h` is from AOSP (Apache-2.0).

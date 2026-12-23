@@ -263,6 +263,16 @@
       "upstream_sha256": "74d22708265217e9e323d2617a75e69013f594586332a81bdc1e6659fdda6cc4"
     }
   ],
+  "own": [
+    {
+      "path": "system/lib64/libcompiler_rt.so",
+      "feature": "live_blur",
+      "file": "native/prebuilt/libcompiler_rt.so",
+      "size": 75040,
+      "sha256": "ce7efed77372c8ff538233b205f973ae6167d636efa0f6cd5a613faaf663dc8b",
+      "source": "native/a36blur (our own code and LLVM compiler-rt builtins)"
+    }
+  ],
   "donor": {
     "model": "SM-S938B",
     "version": "S938BXXUCDZIF/S938BOXMCDZIF/S938BXXUCDZIF/S938BXXUCDZIF",
@@ -276,36 +286,6 @@
         "size": 10556560,
         "sha256": "25c8265fa1419ca446fdf52d114a430b870bdb38d8617b3a3215e66941a63d6e",
         "elf_build_id": null,
-        "source": "SM-S938B S938BXXUCDZIF",
-        "note": "Byte-identical to SM-S938B S938BXXUCDZIF; differs from stock A366EXXUCDZIF."
-      },
-      {
-        "path": "system/lib64/libandroid_runtime.so",
-        "feature": "live_blur",
-        "type": "lib",
-        "size": 3271472,
-        "sha256": "94426b4178088372552ecbb35905bd4ebfe3ce726cbe751690b72c618e1c3125",
-        "elf_build_id": "dfd4a56b0073d988c738d7621305b61b",
-        "source": "SM-S938B S938BXXUCDZIF",
-        "note": "Byte-identical to SM-S938B S938BXXUCDZIF; differs from stock A366EXXUCDZIF."
-      },
-      {
-        "path": "system/lib64/libgui.so",
-        "feature": "live_blur",
-        "type": "lib",
-        "size": 2135728,
-        "sha256": "fdb8022f3534febf7347d326ad7f970ce0040e4ab5e01dd0738e90b8e2240383",
-        "elf_build_id": "d8b52bd7a99acd59874023f8b3dd94a1",
-        "source": "SM-S938B S938BXXUCDZIF",
-        "note": "Byte-identical to SM-S938B S938BXXUCDZIF; differs from stock A366EXXUCDZIF."
-      },
-      {
-        "path": "system/lib64/libui.so",
-        "feature": "live_blur",
-        "type": "lib",
-        "size": 444088,
-        "sha256": "30fc07ae3cb609b17c011675b18c862b20eed3fd20be8a50e539cb5ecf509958",
-        "elf_build_id": "2d42076f3fd51e7e485371fb00faff58",
         "source": "SM-S938B S938BXXUCDZIF",
         "note": "Byte-identical to SM-S938B S938BXXUCDZIF; differs from stock A366EXXUCDZIF."
       },

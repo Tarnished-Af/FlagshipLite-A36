@@ -45,14 +45,11 @@ samloader check-update -m SM-S938B -r INS --all
 samloader download -m SM-S938B -r INS -v "S938BXXUCDZIF/S938BOXMCDZIF/S938BXXUCDZIF/S938BXXUCDZIF" -d <dir>
 ```
 
-(Check `samloader download --help` if unsure.) Extract the 10 files below from the `system` partition and put them in any folder (nested subdirectories or arbitrary filenames are fine; `build.sh --donor-dir` finds them recursively by size and SHA-256). Samsung may remove old builds from its servers, so the hashes are the contract; any firmware that yields the same hashes works. See [`docs/donor-firmware.md#extracting-the-10-files-linux`](docs/donor-firmware.md#extracting-the-10-files-linux) for the Linux extraction steps and [`docs/donor-firmware.md`](docs/donor-firmware.md) for donor comparison details.
+(Check `samloader download --help` if unsure.) Extract the 7 files below from the `system` partition and put them in any folder (nested subdirectories or arbitrary filenames are fine; `build.sh --donor-dir` finds them recursively by size and SHA-256). Samsung may remove old builds from its servers, so the hashes are the contract; any firmware that yields the same hashes works. See [`docs/donor-firmware.md#extracting-the-10-files-linux`](docs/donor-firmware.md#extracting-the-10-files-linux) for the Linux extraction steps and [`docs/donor-firmware.md`](docs/donor-firmware.md) for donor comparison details.
 
 | Module Path | Size (bytes) | SHA-256 |
 | --- | --- | --- |
 | `system/lib64/libC2paDps.camera.samsung.so` | `10556560` | `25c8265fa1419ca446fdf52d114a430b870bdb38d8617b3a3215e66941a63d6e` |
-| `system/lib64/libandroid_runtime.so` | `3271472` | `94426b4178088372552ecbb35905bd4ebfe3ce726cbe751690b72c618e1c3125` |
-| `system/lib64/libgui.so` | `2135728` | `fdb8022f3534febf7347d326ad7f970ce0040e4ab5e01dd0738e90b8e2240383` |
-| `system/lib64/libui.so` | `444088` | `30fc07ae3cb609b17c011675b18c862b20eed3fd20be8a50e539cb5ecf509958` |
 | `system/etc/permissions/privapp-permissions-com.samsung.android.aicore.xml` | `508` | `2869c5b76787f90c5b3c12a6780912bc20b0541602694c8fd0fc8ae4c029a18b` |
 | `system/etc/permissions/privapp-permissions-com.samsung.android.app.interpreter.xml` | `622` | `d08fe8d6b9134c4c694c0205fc86cb1617aba12f11218d1cc415b537ffa2b742` |
 | `system/etc/permissions/privapp-permissions-com.samsung.android.hwresourceshare.xml` | `2760` | `f533373ad897ba844be71273ea74cf1b826c6ccf0f446048498a8f3e609db6ab` |
@@ -168,7 +165,7 @@ Keep global **Umount modules = ON** in KernelSU Manager, and set **Umount module
 
 ## Known Issues
 
-- **Donor firmware dependency:** 10 files come from the Galaxy S25 Ultra (`SM-S938B`, `S938BXXUCDZIF`) donor firmware, hash-verified (4 `system/lib64/*.so` libraries confirmed required in on-device phone tests + 6 XML configs).
+- **Donor firmware dependency:** 7 files come from the Galaxy S25 Ultra (`SM-S938B`, `S938BXXUCDZIF`) donor firmware, hash-verified (`libC2paDps.camera.samsung.so` and 6 XML configs). Live blur needs none of them: it uses our own code in [`native/a36blur`](native/a36blur/README.md) and works on `A366EXXUCDZIF` only.
 - **Lockscreen clock water-drop blur:** Enabling the water-drop glass blur toggle blurs the full lockscreen wallpaper instead of clipping to clock glyphs; keep the water-drop toggle OFF (general system blur works normally).
 - **Call Screening kept OFF:** Live Call Screening TTS produces silence on the remote call leg due to Qualcomm audio HAL mode handling (Direct Voicemail and Text Call work normally).
 - **Interpreter live audio translation:** does not work (text translation works); not yet investigated.

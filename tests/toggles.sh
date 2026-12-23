@@ -15,6 +15,7 @@ die() { printf '[FAIL] %s\n' "$1" >&2; exit 1; }
 # --- 1. Real build.sh, stand-in inputs -------------------------------------
 mkdir -p "$W/repo" "$W/in" "$W/tools"
 cp -r "$REPO/build.sh" "$REPO/module" "$REPO/patch" "$REPO/manifest.json" "$W/repo/"
+mkdir "$W/repo/native"; cp -r "$REPO/native/prebuilt" "$W/repo/native/"
 cat > "$W/tools/aapt2" <<'T'
 #!/usr/bin/env python3
 import sys, zipfile
@@ -74,14 +75,14 @@ import glob, sys, zipfile
 full = {i.filename: i.CRC for i in zipfile.ZipFile(sys.argv[2]).infolist()}
 code = {i.filename: i.CRC for i in zipfile.ZipFile(glob.glob(f"{sys.argv[1]}/out2/*code-only.zip")[0]).infolist()}
 noapk = {i.filename: i.CRC for i in zipfile.ZipFile(glob.glob(f"{sys.argv[1]}/out2/*no-apks.zip")[0]).infolist()}
-assert not [n for n in code if n.endswith((".apk", ".so"))]
+assert [n for n in code if n.endswith((".apk", ".so"))] == ["payload/system/lib64/libcompiler_rt.so"]  # our own
 missing = {n for n in full if n not in code}
-assert len(missing) == 7 + 4 + 10, missing            # APKs, MediaSearch libraries, firmware files
+assert len(missing) == 7 + 4 + 7, missing            # APKs, MediaSearch libraries, firmware files
 assert {n for n in full if n not in noapk} == {n for n in missing if n.endswith(".apk") or "/lib/arm64/" in n}
 P
 ok "--no-apks leaves out exactly the APKs, and without --donor-dir every Samsung file"
 
-# --- 2. Reference: what 1.11.3 puts on the phone ---------------------------
+# --- 2. Reference: what 1.11.3 puts on the phone, with our blur file ---------------------------
 cat > "$W/ref.sh" <<'T'
 abort() { echo "$1" >&2; exit 1; }
 . "$1/repo/module/lib/ff_patch.sh"
@@ -93,7 +94,7 @@ import json, sys
 w = sys.argv[1]
 m = json.load(open(f"{w}/repo/manifest.json"))
 p = [e.get("module_path") or e["path"] for e in m["apks"] if not e.get("optional")]
-p += [e["path"] for k in ("mediasearch_libs", "generated_xmls") for e in m[k]] + [e["path"] for e in m["donor"]["files"]]
+p += [e["path"] for k in ("mediasearch_libs", "generated_xmls", "own") for e in m[k]] + [e["path"] for e in m["donor"]["files"]]
 open(f"{w}/ref.files", "w").write("".join(x + "\n" for x in sorted(p + ["system/etc/floating_feature.xml"]) if x.startswith("system/")))
 P
 
@@ -200,11 +201,11 @@ P
   grep -q '^now_brief=on$' "$R/conf/features.conf" || die "$NAME: failed apply changed the config"
   ok "$NAME: Now Brief off disables Smart Suggestions first; a failure changes nothing"
 
-  mv "$M/payload/system/lib64/libgui.so" "$R/x"
-  ff on live_blur | grep -q '^Waiting: Live blur' || die "$NAME: missing file not reported"
-  check now_brief; ff list | grep -q '^live_blur  *wait' || die "$NAME: wait state"
-  ff off live_blur >/dev/null
-  mv "$R/x" "$M/payload/system/lib64/libgui.so"; mv "$M/patch/feature_flags.tsv" "$R/x"
+  mv "$M/payload/system/etc/sysconfig/preinstalled-packages-com.samsung.android.hwresourceshare.xml" "$R/x"
+  ff on camera_share | grep -q '^Waiting: Camera Share' || die "$NAME: missing file not reported"
+  check now_brief; ff list | grep -q '^camera_share  *wait' || die "$NAME: wait state"
+  ff off camera_share >/dev/null
+  mv "$R/x" "$M/payload/system/etc/sysconfig/preinstalled-packages-com.samsung.android.hwresourceshare.xml"; mv "$M/patch/feature_flags.tsv" "$R/x"
   if ff on extras >/dev/null 2>&1; then die "$NAME: ignored a failed build"; fi
   mv "$R/x" "$M/patch/feature_flags.tsv"; check now_brief
   [ ! -e "$M/.build" ] && [ ! -e "$M/.lock" ] || die "$NAME: leftovers"
@@ -220,9 +221,9 @@ P
   ok "$NAME: folders that may be mounted are kept until the next full boot"
 
   cp -r "$M/system" "$R/sys/"; ff check >/dev/null || die "$NAME: check"
-  mkdir -p "$R/sys/system/lib64"; cp "$M/payload/system/lib64/libgui.so" "$R/sys/system/lib64/"
+  mkdir -p "$R/sys/system/lib64"; cp "$M/payload/system/lib64/libcompiler_rt.so" "$R/sys/system/lib64/"
   if ff check > "$R/c"; then die "$NAME: check missed a leftover"; fi
-  grep -q 'LEFTOVER system/lib64/libgui.so' "$R/c" || die "$NAME: check"
+  grep -q 'LEFTOVER system/lib64/libcompiler_rt.so' "$R/c" || die "$NAME: check"
   ok "$NAME: check finds files that should not be there"
 
   # Apps in /data. The model is not bundled, so it must come from Download.
@@ -257,7 +258,7 @@ P
   FULL=$M; M="$R/two/modules/a36_flagship_clean"; mkdir -p "$M"; rm -rf "$R/conf" "$R/dl"; mkdir -p "$R/dl/sub"
   python3 -c 'import sys,zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$W"/out2/*code-only.zip "$M"
   mkdir -p "$M/base"; cp "$FULL/base/floating_feature.xml" "$M/base/"
-  FREE="animations aod_wallpaper camera_gallery extras offline_llm"
+  FREE="animations aod_wallpaper camera_gallery extras live_blur offline_llm"
   echo enabled > "$R/ss"
   : > "$CALLS"; ff apply | grep -q '^Waiting: Galaxy AI core' || die "$NAME: waiting not reported"
   # shellcheck disable=SC2086
