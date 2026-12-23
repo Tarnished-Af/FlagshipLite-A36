@@ -42,6 +42,7 @@
 - **2.0.0-dev2, 2.0.0-dev3:** installed and running. The gray layer of dev3 makes large blurs flatter, but too dark behind the PIN pad; with `debug.a36blur.tint 0` that background looks right. PIN buttons still show stray colors.
 - **2.0.0-dev4:** PIN pad matches the stock look with the default settings. White notification text is unreadable over a bright video.
 - **2.0.0-dev5: failed, do not use.** Black screen instead of blur, and no wallpaper: the new blur layer kept Android's default solid black fill. Fixed in 2.0.0-dev6.
+- **2.0.0-dev6:** wallpaper and blur are back, and notifications look right over bright content. `debug.a36blur.cards 60` looked most natural and is the default since 2.0.0-dev7.
 - **2.0.0-dev:** flash over 1.11.2, and turning Animations, Live blur and Now Brief off, passed.
 
 ## Summary

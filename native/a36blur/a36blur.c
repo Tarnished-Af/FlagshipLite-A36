@@ -118,6 +118,7 @@ static void read_floats(JNIEnv *env, jobject region, jmethodID getter, const jfi
 #define MAX_TINTS 32
 #define MAX_WINDOWS 16
 #define KEYS_WHITE 20        /* percent; measured on a photo of a stock PIN pad */
+#define CARDS 60             /* percent of what the curve asks for; looked most natural on the phone */
 #define WIDE_SIDE 600
 #define BLUR_LAYER (-1000)   /* the tints follow it, up to the window at 0 */
 #define FX_SURFACE_EFFECT 0x00020000
@@ -259,7 +260,7 @@ static void apply(jlong tx, jlong surface, struct blur_region *r, int count) {
 /* Draws the regions with their tints. Returns 0 if the window itself has to carry the blur. */
 static int draw_behind(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct blur_region *r, int count) {
     float backgrounds = (float)setting("debug.a36blur.tint", 100) / 100.0f;
-    float cards = (float)setting("debug.a36blur.cards", 100) / 100.0f;
+    float cards = (float)setting("debug.a36blur.cards", CARDS) / 100.0f;
     float white = (float)setting("debug.a36blur.keys", KEYS_WHITE) / 100.0f;
     int behind = setting("debug.a36blur.behind", 1);
 
