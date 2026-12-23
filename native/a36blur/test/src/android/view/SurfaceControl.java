@@ -2,7 +2,7 @@ package android.view; public class SurfaceControl{static native void nativeSetBl
 
 static long nativeCreate(SurfaceSession s,String n,int w,int h,int f,int flags,long parent,android.os.Parcel p){if((flags&~0x4000)!=0x20000||f!=-3)throw new AssertionError();TintTest.Layer l=new TintTest.Layer();l.parent=parent;if((flags&0x4000)!=0)l.color=new float[]{-1,-1,-1};long id=TintTest.next++;TintTest.layers.put(id,l);return id;}
 static native long nativeGetNativeSurfaceControlFinalizer();
-static native void behind(int on);static native int released();static native int blurCount(long sc);static native int lastRadius(long sc);
+static native void behind(int on);static native int released();static native int lastRect(int i,int side);static native int blurCount(long sc);static native int lastRadius(long sc);
 static int nativeGetLayerId(long sc){return (int)sc;}
 static void nativeSetLayer(long t,long s,int z){TintTest.layers.get(s).z=z;}
 static void nativeSetAlpha(long t,long s,float a){TintTest.layers.get(s).alpha=a;}
@@ -13,4 +13,4 @@ static void nativeSetCornerRadius(long t,long s,float a,float b,float c,float d)
 static void nativeReparent(long t,long s,long p){TintTest.layers.get(s).parent=p;}
 public static void main(String[] a){System.load(a[1]);System.load(a[0]);SemBlurRegionData f=new SemBlurRegionData(false),e=new SemBlurRegionData(true);
 nativeSetBlurRegionsEx(0x111,0x222,new SemBlurRegionData[]{f,null,e});nativeSetBlurRegionsEx(1,2,null);nativeSetBlurRegionsEx(1,2,new SemBlurRegionData[0]);nativeSetBlurRegionsEx(1,0,new SemBlurRegionData[]{f});
-SemBlurRegionData[] m=new SemBlurRegionData[600];java.util.Arrays.fill(m,f);for(int i=0;i<200;i++)nativeSetBlurRegionsEx(1,2,m);SemBlurRegionData s=new SemBlurRegionData(false);s.p=new android.graphics.Path();nativeSetBlurRegionsEx(3,4,new SemBlurRegionData[]{s});nativeSetBackgroundBlurColorCurve(1,2,null);nativeSetBlurClamp(1,2,true);if("0".equals(System.getenv("behind")))TintTest.runOnWindow();else TintTest.run();System.out.println("done");}}
+SemBlurRegionData[] m=new SemBlurRegionData[600];java.util.Arrays.fill(m,f);for(int i=0;i<200;i++)nativeSetBlurRegionsEx(1,2,m);SemBlurRegionData s=new SemBlurRegionData(false);s.p=new android.graphics.Path();nativeSetBlurRegionsEx(3,4,new SemBlurRegionData[]{s});nativeSetBackgroundBlurColorCurve(1,2,null);nativeSetBlurClamp(1,2,true);if("0".equals(System.getenv("behind")))TintTest.runOnWindow();else {TintTest.run();ShapeTest.run();}System.out.println("done");}}
