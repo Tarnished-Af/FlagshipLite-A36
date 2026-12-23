@@ -16,6 +16,8 @@
 
 ## Entry Schemas
 
+Every entry in `apks`, `mediasearch_libs`, `generated_xmls` and `donor.files` has a `feature`: the name of a file in `module/features/` (without `.prop`). `build.sh` refuses an unknown name and writes the resulting map to `features/files.tsv` in the zip. Files with a `system/` path are packed under `payload/`; see [Toggles](toggles.md).
+
 ### `apks[]` (8 entries)
 - `path`: Reference system path (`system/priv-app/...`).
 - `module_path`: Destination path inside the built module zip (`system/priv-app/...` or `assets/apks/...`). Ignored for entries with `optional: true`.

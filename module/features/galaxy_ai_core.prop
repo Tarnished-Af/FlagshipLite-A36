@@ -1,0 +1,6 @@
+order=40
+title=Galaxy AI core
+description=Samsung AI Core and the switch that unlocks the Galaxy AI settings.
+risk=medium
+umount=com.samsung.android.aicore
+note=While this is off, Android removes AI Core together with its data.

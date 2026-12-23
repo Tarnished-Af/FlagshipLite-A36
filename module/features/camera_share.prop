@@ -1,0 +1,6 @@
+order=100
+title=Camera Share
+description=Share the camera and other hardware with your nearby Galaxy devices.
+risk=medium
+umount=com.samsung.android.hwresourceshare
+note=While this is off, Android removes the sharing app together with its data.

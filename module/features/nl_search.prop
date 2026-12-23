@@ -1,0 +1,6 @@
+order=70
+title=Natural-language Gallery search
+description=Find photos by describing them.
+risk=medium
+umount=com.samsung.mediasearch com.samsung.android.ssco
+note=While this is off, Android removes the search app and its photo index. Older photos may not be indexed again.

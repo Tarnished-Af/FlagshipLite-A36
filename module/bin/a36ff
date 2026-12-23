@@ -1,0 +1,333 @@
+#!/system/bin/sh
+# a36ff: turn FlagshipLite A36 features on and off.
+#
+# Nothing is mounted or unmounted here. "apply" rebuilds the module's own
+# system/ folder and system.prop on disk; they take effect at the next soft
+# reboot, which the user starts. It never touches another app's data.
+
+# Use KernelSU's own BusyBox so behaviour does not depend on the calling shell.
+if [ -z "${A36FF_SHELL:-}" ] && [ -x /data/adb/ksu/bin/busybox ]; then
+  export A36FF_SHELL=1 ASH_STANDALONE=1
+  exec /data/adb/ksu/bin/busybox sh "$0" "$@"
+fi
+
+umask 022
+TAB=$(printf '\t')
+SELF_DIR=$(cd "${0%/*}" && pwd) || exit 1
+MOD=${SELF_DIR%/bin}
+CONF_DIR=${A36FF_CONF_DIR:-/data/adb/a36flagship}
+CONF=$CONF_DIR/features.conf
+SYSROOT=${A36FF_SYSROOT:-}
+SS_PKG=com.samsung.android.smartsuggestions
+
+# An update waiting for a reboot will replace this copy, so work on that one.
+MODULES_DIR=${MOD%/*}
+if [ "${MODULES_DIR##*/}" = modules ]; then
+  UPDATE="${MODULES_DIR}_update/${MOD##*/}"
+  if [ -f "$MOD/update" ] && [ -x "$UPDATE/bin/a36ff" ]; then
+    exec sh "$UPDATE/bin/a36ff" "$@"
+  fi
+fi
+
+BUILD="$MOD/.build"
+LOCK="$MOD/.lock"
+LOCKED=0
+
+cleanup() {
+  [ "$LOCKED" = 1 ] || return 0
+  rm -rf "$BUILD"
+  rm -rf "$LOCK"
+}
+abort() { echo "ERROR: ${1#! }" >&2; exit 1; }
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
+prop() { sed -n "s/^$2=//p" "$MOD/features/$1.prop" | head -n 1; }
+has() { case " $1 " in *" $2 "*) return 0 ;; esac; return 1; }
+
+all_features() {
+  for _p in "$MOD"/features/*.prop; do
+    case "$_p" in *.system.prop) continue ;; esac
+    _n=${_p##*/}; _n=${_n%.prop}
+    printf '%s %s\n' "$(prop "$_n" order)" "$_n"
+  done | sort -n | sed 's/^[0-9]* //' | tr '\n' ' '
+}
+
+# Features are on unless the config file says "name=off".
+is_on_in() { [ "$(sed -n "s/^$2=//p" "$1" 2>/dev/null | tail -n 1)" != off ]; }
+
+wanted_from() {
+  _out=""
+  for _f in $FEATURES; do is_on_in "$1" "$_f" && _out="$_out$_f "; done
+  printf '%s' "$_out"
+}
+
+read_state() { cat "$MOD/$1" 2>/dev/null; }
+
+take_lock() {
+  if ! mkdir "$LOCK" 2>/dev/null; then
+    _pid=$(cat "$LOCK/pid" 2>/dev/null)
+    if [ -n "$_pid" ] && kill -0 "$_pid" 2>/dev/null; then
+      abort "another a36ff is already running"
+    fi
+    rm -rf "$LOCK"
+    mkdir "$LOCK" || abort "cannot create $LOCK"
+  fi
+  LOCKED=1
+  echo $$ > "$LOCK/pid"
+}
+
+label() {
+  [ -n "${A36FF_NO_LABEL:-}" ] && return 0
+  chown 0:0 "$2" && chcon "u:object_r:$1:s0" "$2" || abort "cannot set owner or SELinux label on $2"
+}
+
+# Write the 36-key patch for a set of features. Keys of features that are off
+# get their stock value back, so the result never depends on what the input
+# file already contained.
+make_flag_patch() {
+  awk -F '\t' -v want=" $1 " '
+    NR == FNR { if (FNR > 1) { feat[$1] = $2; act[$1] = $3; val[$1] = $4 } next }
+    FNR == 1  { print; next }
+    !($1 in feat) { print "no feature for " $1 > "/dev/stderr"; bad = 1; exit }
+    index(want, " " feat[$1] " ") { print; next }
+    { print $1 "\t" act[$1] "\t" val[$1] }
+    END { exit bad }
+  ' "$MOD/patch/feature_flags.tsv" "$MOD/patch/floating_feature.patch.tsv"
+}
+
+# Folders created by an earlier full boot can no longer be mounted.
+prune_old() {
+  _boot=$(boot_id)
+  for _d in "$MOD"/.old/*; do
+    [ -d "$_d" ] || continue
+    case "${_d##*/}" in "$_boot".*) ;; *) rm -rf "$_d" ;; esac
+  done
+}
+boot_id() { cat "${A36FF_BOOT_ID:-/proc/sys/kernel/random/boot_id}" 2>/dev/null || echo unknown; }
+
+build_tree() {
+  rm -rf "$BUILD"
+  mkdir -p "$BUILD/system/etc" || abort "cannot create $BUILD"
+  _count=0
+  while IFS="$TAB" read -r _path _feat; do
+    case "$_path" in system/*) ;; *) continue ;; esac
+    has "$1" "$_feat" || continue
+    _src="$MOD/payload/$_path"
+    [ -f "$_src" ] || abort "missing module file: $_path"
+    mkdir -p "$BUILD/${_path%/*}" || abort "cannot create folder for $_path"
+    # Hard links cost no space. Copy only if the filesystem refuses.
+    ln "$_src" "$BUILD/$_path" 2>/dev/null || cp "$_src" "$BUILD/$_path" || abort "cannot place $_path"
+    chmod 0644 "$BUILD/$_path"
+    case "$_path" in
+      system/lib64/*) label system_lib_file "$BUILD/$_path" ;;
+      *) label system_file "$BUILD/$_path" ;;
+    esac
+    _count=$((_count + 1))
+  done < "$MOD/features/files.tsv"
+
+  make_flag_patch "$1" > "$BUILD/flags.tsv" || abort "cannot build the flag list"
+  # Subshell: ff_fail calls abort, and its temp files stay inside $BUILD.
+  ( TMPDIR=$BUILD; . "$MOD/lib/ff_patch.sh"
+    ff_patch_file "$MOD/base/floating_feature.xml" "$BUILD/flags.tsv" "$BUILD/system/etc/floating_feature.xml"
+  ) || abort "floating_feature.xml could not be built"
+  chmod 0644 "$BUILD/system/etc/floating_feature.xml"
+  label system_file "$BUILD/system/etc/floating_feature.xml"
+
+  : > "$BUILD/system.prop"
+  for _f in $1; do
+    [ -f "$MOD/features/$_f.system.prop" ] && cat "$MOD/features/$_f.system.prop" >> "$BUILD/system.prop"
+  done
+  chmod 0644 "$BUILD/system.prop"
+  label system_file "$BUILD/system.prop"
+
+  find "$BUILD/system" -type d > "$BUILD/dirs"
+  while IFS= read -r _d; do
+    chmod 0755 "$_d"
+    case "$_d" in
+      "$BUILD"/system/lib64*) label system_lib_file "$_d" ;;
+      *) label system_file "$_d" ;;
+    esac
+  done < "$BUILD/dirs"
+
+  _got=$(find "$BUILD/system" -type f | wc -l | tr -d ' ')
+  [ "$_got" -eq $((_count + 1)) ] || abort "built $_got files, expected $((_count + 1))"
+}
+
+# Stock ships an older Smart Suggestions, disabled. It crashes if it comes back
+# enabled after the newer one was mounted, so disable it before it does.
+disable_smartsuggestions() {
+  pm list packages -d --user 0 "$SS_PKG" 2>/dev/null | grep -Fxq "package:$SS_PKG" && return 0
+  pm list packages --user 0 "$SS_PKG" 2>/dev/null | grep -Fxq "package:$SS_PKG" || return 0
+  echo "Turning off Smart Suggestions (about 11 seconds)..."
+  am force-stop "$SS_PKG" >/dev/null 2>&1
+  pm disable-user --user 0 "$SS_PKG" >/dev/null || abort "could not disable $SS_PKG; nothing was changed"
+  sleep "${A36FF_FLUSH_WAIT:-11}"
+  sync
+}
+
+cmd_apply() {
+  [ -f "$MOD/base/floating_feature.xml" ] || abort "missing base/floating_feature.xml; flash the module again"
+  take_lock
+  mkdir -p "$CONF_DIR" || abort "cannot create $CONF_DIR"
+  _new="$CONF_DIR/.features.conf.new"
+
+  { echo "# FlagshipLite A36 features. Change with a36ff or the module screen."
+    for _f in $FEATURES; do
+      _v=off; is_on_in "$CONF" "$_f" && _v=on
+      for _a in "$@"; do [ "${_a%%=*}" = "$_f" ] && _v=${_a#*=}; done
+      echo "$_f=$_v"
+    done
+  } > "$_new" || abort "cannot write $_new"
+
+  _want=$(wanted_from "$_new")
+  build_tree "$_want"
+
+  # Without a record of what was applied before, assume it was on.
+  if ! has "$_want" now_brief; then
+    if [ ! -f "$MOD/.applied" ] || has "$(read_state .applied)" now_brief; then
+      disable_smartsuggestions
+    fi
+  fi
+
+  # The old folder may be mounted right now, so move it aside instead of deleting it.
+  prune_old
+  mkdir -p "$MOD/.old" || abort "cannot create $MOD/.old"
+  _n=0; _b=$(boot_id)
+  while [ -e "$MOD/.old/$_b.$_n" ]; do _n=$((_n + 1)); done
+  if [ -d "$MOD/system" ]; then
+    mv "$MOD/system" "$MOD/.old/$_b.$_n" || abort "cannot move the current system folder"
+  fi
+  if ! mv "$BUILD/system" "$MOD/system"; then
+    [ -d "$MOD/.old/$_b.$_n" ] && mv "$MOD/.old/$_b.$_n" "$MOD/system"
+    abort "cannot install the new system folder; the previous one was restored"
+  fi
+  mv "$BUILD/system.prop" "$MOD/system.prop" || abort "cannot install system.prop; run apply again"
+  printf '%s' "$_want" > "$MOD/.applied"
+  mv "$_new" "$CONF" || abort "cannot save $CONF"
+  sync
+
+  for _f in $_want; do
+    for _r in $(prop "$_f" recommends); do
+      has "$_want" "$_r" || echo "Note: $(prop "$_f" title) may need $(prop "$_r" title), which is off."
+    done
+  done
+  if reboot_needed; then
+    echo "Applied. Do a soft reboot from KernelSU Manager to finish."
+  else
+    echo "Applied. This matches what is running now."
+  fi
+}
+
+reboot_needed() { [ ! -f "$MOD/.booted" ] || [ "$(read_state .booted)" != "$(read_state .applied)" ]; }
+applied_on() { has "$(read_state .applied)" "$1"; }
+onoff() { if "$@"; then echo on; else echo off; fi; }
+
+cmd_list() {
+  printf '%-16s %-5s %-8s %s\n' FEATURE STATE RUNNING TITLE
+  for _f in $FEATURES; do
+    printf '%-16s %-5s %-8s %s\n' "$_f" "$(onoff applied_on "$_f")" \
+      "$(onoff has "$(read_state .booted)" "$_f")" "$(prop "$_f" title)"
+  done
+  reboot_needed && echo "Soft reboot needed: RUNNING does not match STATE yet."
+  return 0
+}
+
+cmd_umount() {
+  echo "In KernelSU Manager > Superuser, turn Umount modules OFF for:"
+  for _f in $(read_state .applied); do
+    for _p in $(prop "$_f" umount); do echo "  $_p"; done
+  done
+}
+
+# The .prop files are ours and hold no quotes or backslashes (checked by tests).
+cmd_json() {
+  _run=$(read_state .booted)
+  # Fresh flash: nothing is recorded as running yet, so report no differences.
+  [ -f "$MOD/.booted" ] || _run=$(read_state .applied)
+  printf '{"version":"%s","reboot":%s,"features":[' \
+    "$(sed -n 's/^version=//p' "$MOD/module.prop")" "$(reboot_needed && echo true || echo false)"
+  _sep=""
+  for _f in $FEATURES; do
+    printf '%s{"id":"%s","on":%s,"running":%s' "$_sep" "$_f" \
+      "$(applied_on "$_f" && echo true || echo false)" \
+      "$(has "$_run" "$_f" && echo true || echo false)"
+    for _k in title description risk note umount recommends; do
+      printf ',"%s":"%s"' "$_k" "$(prop "$_f" "$_k")"
+    done
+    printf '}'
+    _sep=,
+  done
+  printf ']}\n'
+}
+
+# Compare what the running system shows with what was applied. Read-only.
+cmd_check() {
+  _bad=0
+  reboot_needed && echo "Note: a soft reboot is still needed, so differences are expected."
+  if cmp -s "$MOD/system/etc/floating_feature.xml" "$SYSROOT/system/etc/floating_feature.xml"; then
+    echo "ok       floating_feature.xml"
+  else
+    echo "DIFFERS  floating_feature.xml"; _bad=1
+  fi
+  while IFS="$TAB" read -r _path _feat; do
+    case "$_path" in system/*) ;; *) continue ;; esac
+    _same=0
+    cmp -s "$MOD/payload/$_path" "$SYSROOT/$_path" && _same=1
+    if applied_on "$_feat"; then
+      [ "$_same" = 1 ] && continue
+      echo "MISSING  $_path ($_feat is on)"; _bad=1
+    elif [ "$_same" = 1 ]; then
+      echo "LEFTOVER $_path ($_feat is off)"; _bad=1
+    fi
+  done < "$MOD/features/files.tsv"
+  [ "$_bad" = 0 ] && echo "ok       every module file is where it should be"
+  return "$_bad"
+}
+
+usage() {
+  cat <<'USAGE'
+Usage: a36ff <command>
+  list                     show every feature and its state
+  on <name>...             turn features on
+  off <name>...            turn features off
+  apply [name=on|off]...   change several at once, or rebuild with no changes
+  umount                   list the apps that need Umount modules OFF
+  check                    compare the running system with your choices
+  json                     state for the module screen
+Changes take effect after a soft reboot, which you start yourself.
+USAGE
+}
+
+FEATURES=$(all_features)
+CMD=${1:-help}
+[ $# -gt 0 ] && shift
+
+case "$CMD" in
+  on|off)
+    [ $# -gt 0 ] || abort "name at least one feature; see: a36ff list"
+    # Turn "on a b" into "apply a=on b=on".
+    _i=$#
+    while [ "$_i" -gt 0 ]; do set -- "$@" "$1=$CMD"; shift; _i=$((_i - 1)); done
+    CMD=apply
+    ;;
+esac
+
+case "$CMD" in
+  apply)
+    for _a in "$@"; do
+      has "$FEATURES" "${_a%%=*}" || abort "unknown feature: ${_a%%=*}"
+      case "$_a" in *=on|*=off) ;; *) abort "use name=on or name=off, not: $_a" ;; esac
+    done
+    cmd_apply "$@"
+    ;;
+  list|status) cmd_list ;;
+  umount) cmd_umount ;;
+  json) cmd_json ;;
+  check) cmd_check ;;
+  # Internal, called by boot-completed.sh.
+  booted) cp "$MOD/.applied" "$MOD/.booted" && prune_old ;;
+  enabled) applied_on "${1:-}" ;;
+  help|-h|--help) usage ;;
+  *) usage >&2; exit 2 ;;
+esac

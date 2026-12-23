@@ -1,0 +1,5 @@
+order=30
+title=Live blur
+description=Real-time blur in the shade, quick panel and lock screen.
+risk=high
+note=Replaces three core graphics libraries. After turning it off, its display properties stay until the next cold reboot.

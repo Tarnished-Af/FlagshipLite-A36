@@ -1,0 +1,216 @@
+#!/bin/sh
+# Builds the module from small stand-in files and exercises every toggle on
+# this computer. Uses no Samsung files and no phone.
+#
+# Usage: sh tests/toggles.sh   (needs python3; uses busybox and mksh if installed)
+set -eu
+
+REPO=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+W=$(mktemp -d "${TMPDIR:-/tmp}/a36ff-test.XXXXXX")
+trap 'rm -rf "$W"' EXIT
+PASS=0
+ok() { PASS=$((PASS + 1)); printf '[PASS] %s\n' "$1"; }
+die() { printf '[FAIL] %s\n' "$1" >&2; exit 1; }
+
+# --- 1. Real build.sh, stand-in inputs -------------------------------------
+mkdir -p "$W/repo" "$W/in" "$W/tools"
+cp -r "$REPO/build.sh" "$REPO/module" "$REPO/patch" "$REPO/manifest.json" "$W/repo/"
+cat > "$W/tools/aapt2" <<'T'
+#!/usr/bin/env python3
+import sys, zipfile
+info = zipfile.ZipFile(sys.argv[3]).read("info").decode().split()
+if sys.argv[2] == "badging":
+    print(f"package: name='{info[0]}' versionCode='{info[1]}'")
+else:
+    print("uses-permission: name='android.permission.READ_MEDIA_IMAGES'")
+T
+cat > "$W/tools/apksigner" <<'T'
+#!/bin/sh
+echo "Signer #1 certificate SHA-256 digest: 340e7a9f"
+T
+chmod +x "$W/tools/aapt2" "$W/tools/apksigner"
+python3 - "$W" <<'P'
+import hashlib, json, os, sys, zipfile
+w = sys.argv[1]
+mp = f"{w}/repo/manifest.json"
+m = json.load(open(mp))
+def seal(e, data):
+    e["size"], e["sha256"] = len(data), hashlib.sha256(data).hexdigest()
+for e in m["mediasearch_libs"]:
+    seal(e, b"lib " + e["path"].encode())
+for i, e in enumerate(m["apks"]):
+    p = f"{w}/in/{i}.apk"
+    with zipfile.ZipFile(p, "w") as z:
+        z.writestr("info", f"{e['package']} {e['versionCode']}")
+        for l in m["mediasearch_libs"]:
+            if l["apk_package"] == e["package"]:
+                z.writestr(l["apk_entry"], b"lib " + l["path"].encode())
+    seal(e, open(p, "rb").read())
+    e["signing_cert_sha256"] = "34:0E:7A:9F"
+for i, e in enumerate(m["donor"]["files"]):
+    d = b"donor " + e["path"].encode()
+    open(f"{w}/in/{i}.bin", "wb").write(d)
+    seal(e, d)
+json.dump(m, open(mp, "w"))
+
+# Stock flag file: the stock value of every known key plus unrelated keys.
+rows = [l.rstrip("\n").split("\t") for l in open(f"{w}/repo/patch/feature_flags.tsv")][1:]
+body = [("SEC_FLOATING_FEATURE_LCD_CONFIG_HFR_MODE", "2"), ("SEC_FLOATING_FEATURE_LCD_CONFIG_AOD_REFRESH_RATE", "0")]
+body += [(r[0], r[3]) for r in rows if r[2] == "set"]
+open(f"{w}/stock.xml", "w").write(
+    '<?xml  version="1.0" encoding="UTF-8" ?>\n<SecFloatingFeatureSet>\n'
+    + "".join(f"    <{k}>{v}</{k}>\n" for k, v in body) + "</SecFloatingFeatureSet>\n")
+P
+[ -z "${A36_STOCK_XML:-}" ] || cp "$A36_STOCK_XML" "$W/stock.xml"
+PATH="$W/tools:$PATH" sh "$W/repo/build.sh" --apks "$W/in" --donor-dir "$W/in" --out "$W/out" >"$W/build.log" 2>&1 \
+  || { cat "$W/build.log"; die "build.sh"; }
+ZIP=$(ls "$W"/out/*.zip)
+ok "build.sh packs every file and maps it to a feature"
+
+# --- 2. Reference: what 1.11.3 puts on the phone ---------------------------
+cat > "$W/ref.sh" <<'T'
+abort() { echo "$1" >&2; exit 1; }
+. "$1/repo/module/lib/ff_patch.sh"
+ff_patch_file "$1/stock.xml" "$1/repo/patch/floating_feature.patch.tsv" "$1/ref.xml"
+T
+sh "$W/ref.sh" "$W"
+python3 - "$W" <<'P'
+import json, sys
+w = sys.argv[1]
+m = json.load(open(f"{w}/repo/manifest.json"))
+p = [e.get("module_path") or e["path"] for e in m["apks"] if not e.get("optional")]
+p += [e["path"] for k in ("mediasearch_libs", "generated_xmls") for e in m[k]] + [e["path"] for e in m["donor"]["files"]]
+open(f"{w}/ref.files", "w").write("".join(x + "\n" for x in sorted(p + ["system/etc/floating_feature.xml"]) if x.startswith("system/")))
+P
+
+cat > "$W/compare.py" <<'P'
+# compare.py <work> <module> <on features...>: is the built module exactly right?
+import json, os, re, sys
+w, mod, on = sys.argv[1], sys.argv[2], set(sys.argv[3:])
+kv = lambda p: re.findall(r"<(SEC_\w+)>([^<]*)</\1>", open(p).read())
+got = kv(f"{mod}/system/etc/floating_feature.xml")
+assert len(got) == len(dict(got)), "duplicate keys"
+stock, ref = dict(kv(f"{w}/stock.xml")), dict(kv(f"{w}/ref.xml"))
+want = dict(stock)
+for l in open(f"{w}/repo/patch/feature_flags.tsv").read().splitlines()[1:]:
+    k, f = l.split("\t")[:2]
+    if f in on:
+        want.pop(k, None)
+        if k in ref: want[k] = ref[k]
+assert dict(got) == want, set(want.items()) ^ set(got)
+fmap = dict(l.split("\t") for l in open(f"{mod}/features/files.tsv").read().splitlines())
+exp = {p for p, f in fmap.items() if f in on and p.startswith("system/")} | {"system/etc/floating_feature.xml"}
+have = {os.path.relpath(os.path.join(r, f), mod) for r, _, fs in os.walk(f"{mod}/system") for f in fs}
+assert have == exp, have ^ exp
+for p in have - {"system/etc/floating_feature.xml"}:
+    assert open(f"{mod}/{p}", "rb").read() == open(f"{mod}/payload/{p}", "rb").read(), p
+assert bool(open(f"{mod}/system.prop").read()) == ("live_blur" in on), "system.prop"
+json.loads(os.popen(f"A36FF_CONF_DIR={mod}/../../conf sh {mod}/bin/a36ff json").read())
+P
+
+# --- 3. Run the same checks in every shell we have -------------------------
+suite() {
+  SH=$1; NAME=$2; R="$W/run-$NAME"; M="$R/modules/a36_flagship_clean"; CALLS="$R/calls"
+  mkdir -p "$M" "$R/bin" "$R/sys"
+  python3 -c 'import sys,zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$ZIP" "$M"
+  : > "$CALLS"; echo enabled > "$R/ss"; echo boot-1 > "$R/boot"
+  cat > "$R/bin/pm" <<T
+#!/bin/sh
+echo "pm \$*" >> "$CALLS"
+S=\$(cat "$R/ss")
+case "\$*" in
+  "list packages -d"*) [ "\$S" = disabled ] && echo package:com.samsung.android.smartsuggestions ;;
+  "list packages"*) echo package:com.samsung.android.smartsuggestions ;;
+  disable-user*) [ "\$S" = stuck ] && exit 1; echo disabled > "$R/ss" ;;
+esac
+exit 0
+T
+  printf '#!/bin/sh\necho "am $*" >> "%s"\n' "$CALLS" > "$R/bin/am"
+  chmod +x "$R/bin/pm" "$R/bin/am"
+  ff() {
+    PATH="$R/bin:$PATH" A36FF_SHELL=1 A36FF_NO_LABEL=1 A36FF_FLUSH_WAIT=0 A36FF_BOOT_ID="$R/boot" \
+      A36FF_CONF_DIR="$R/conf" A36FF_SYSROOT="$R/sys" $SH "$M/bin/a36ff" "$@"
+  }
+  check() { python3 "$W/compare.py" "$W" "$M" "$@"; }
+
+  # Base file as customize.sh makes it, from an already patched live file.
+  mkdir -p "$M/base"
+  { printf 'KEY\tACTION\tVALUE\n'; sed 1d "$M/patch/feature_flags.tsv" | cut -f 1,3,4; } > "$R/reset.tsv"
+  # shellcheck disable=SC2016
+  $SH -c 'abort() { echo "$1" >&2; exit 1; }; . "$1/lib/ff_patch.sh"; ff_patch_file "$2" "$3" "$1/base/floating_feature.xml"' \
+    x "$M" "$W/ref.xml" "$R/reset.tsv"
+  python3 - "$W/stock.xml" "$M/base/floating_feature.xml" <<'P'
+import re, sys
+a, b = (dict(re.findall(r"<(SEC_\w+)>([^<]*)</\1>", open(p).read())) for p in sys.argv[1:])
+assert a == b, set(a.items()) ^ set(b.items())
+P
+  ok "$NAME: stock flags are recovered from a file that is already patched"
+
+  ALL=$(ls "$M/features" | sed -n 's/\.prop$//p' | grep -v '\.system$' | tr '\n' ' ')
+  ff apply >/dev/null
+  check $ALL
+  (cd "$M" && find system -type f | sort) | cmp - "$W/ref.files"
+  python3 - "$W/ref.xml" "$M/system/etc/floating_feature.xml" <<'P'
+import re, sys
+a, b = (dict(re.findall(r"<(SEC_\w+)>([^<]*)</\1>", open(p).read())) for p in sys.argv[1:])
+assert a == b
+P
+  cmp "$M/system.prop" "$REPO/module/features/live_blur.system.prop"
+  grep -q disable-user "$CALLS" && die "$NAME: default apply disabled an app"
+  ok "$NAME: everything on equals 1.11.3 (flags, files, system.prop)"
+
+  for f in $ALL; do
+    rest=$(echo " $ALL" | sed "s/ $f / /")
+    ff off "$f" >/dev/null; check $rest
+    ff on "$f" >/dev/null; check $ALL
+  done
+  ok "$NAME: each feature off, then on again"
+
+  # shellcheck disable=SC2086
+  ff off $ALL >/dev/null; check
+  for f in $ALL; do ff on "$f" >/dev/null; check "$f"; ff off "$f" >/dev/null; done
+  ok "$NAME: all off, and each feature on alone"
+
+  echo enabled > "$R/ss"; ff on now_brief >/dev/null
+  ff off now_brief >/dev/null
+  [ "$(cat "$R/ss")" = disabled ] || die "$NAME: Smart Suggestions left enabled"
+  echo enabled > "$R/ss"; ff on now_brief >/dev/null
+  echo stuck > "$R/ss"
+  if ff off now_brief >/dev/null 2>&1; then die "$NAME: ignored a failed disable"; fi
+  check now_brief
+  grep -q '^now_brief=on$' "$R/conf/features.conf" || die "$NAME: failed apply changed the config"
+  ok "$NAME: Now Brief off disables Smart Suggestions first; a failure changes nothing"
+
+  mv "$M/payload/system/lib64/libgui.so" "$R/x"
+  if ff on live_blur >/dev/null 2>&1; then die "$NAME: ignored a missing file"; fi
+  check now_brief; [ ! -e "$M/.build" ] && [ ! -e "$M/.lock" ] || die "$NAME: leftovers"
+  mv "$R/x" "$M/payload/system/lib64/libgui.so"
+  if ff on nonsense >/dev/null 2>&1; then die "$NAME: accepted an unknown feature"; fi
+  if ff apply animations=maybe >/dev/null 2>&1; then die "$NAME: accepted a bad value"; fi
+  ok "$NAME: a broken build or bad name leaves the module as it was"
+
+  before=$(ls "$M/.old" | wc -l); echo boot-2 > "$R/boot"
+  ff booted; [ "$before" -gt 0 ] && [ -z "$(ls "$M/.old")" ] || die "$NAME: old folders"
+  ff list | grep -q 'Soft reboot needed' && die "$NAME: reboot flag stuck"
+  ff on animations >/dev/null; [ "$(ls "$M/.old")" = boot-2.0 ] || die "$NAME: live folder not kept"
+  ff list | grep -q 'Soft reboot needed' || die "$NAME: reboot flag missing"
+  ok "$NAME: folders that may be mounted are kept until the next full boot"
+
+  cp -r "$M/system" "$R/sys/"; ff check >/dev/null || die "$NAME: check"
+  mkdir -p "$R/sys/system/lib64"; cp "$M/payload/system/lib64/libgui.so" "$R/sys/system/lib64/"
+  if ff check > "$R/c"; then die "$NAME: check missed a leftover"; fi
+  grep -q 'LEFTOVER system/lib64/libgui.so' "$R/c" || die "$NAME: check"
+  ok "$NAME: check finds files that should not be there"
+
+  if grep -Ev '^(am force-stop|pm (list packages|disable-user --user 0)) ?.*com.samsung.android.smartsuggestions$' "$CALLS"; then
+    die "$NAME: unexpected package command"
+  fi
+  ok "$NAME: no other app is touched"
+}
+
+suite sh sh
+command -v busybox >/dev/null && suite "busybox sh" busybox
+command -v mksh >/dev/null && suite mksh mksh
+
+grep -h '^[a-z]*=' "$REPO"/module/features/*[!m].prop 2>/dev/null | grep '["\\]' && die "quotes in a feature file"
+printf 'All %s checks passed.\n' "$PASS"

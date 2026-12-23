@@ -34,6 +34,7 @@ SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 MANIFEST="$SCRIPT_DIR/manifest.json"
 MODULE_DIR="$SCRIPT_DIR/module"
 PATCH_FILE="$SCRIPT_DIR/patch/floating_feature.patch.tsv"
+FLAGS_FILE="$SCRIPT_DIR/patch/feature_flags.tsv"
 
 APKS_DIR=""
 DONOR_DIR=""
@@ -122,6 +123,7 @@ done
 [ -f "$MANIFEST" ] || die "Missing manifest.json at: $MANIFEST"
 [ -d "$MODULE_DIR" ] || die "Missing module directory at: $MODULE_DIR"
 [ -f "$PATCH_FILE" ] || die "Missing patch file at: $PATCH_FILE"
+[ -f "$FLAGS_FILE" ] || die "Missing feature flag map at: $FLAGS_FILE"
 
 command -v python3 >/dev/null 2>&1 || die "Required dependency missing: python3"
 
@@ -208,6 +210,37 @@ for _e in apks_spec:
 if not donor_spec:
     sys.stderr.write("ERROR: manifest.json contains no 'donor.files' entries\n")
     sys.exit(1)
+
+# Every packed file and every patched flag must belong to a known feature.
+features_dir = os.path.join(repo_dir, "module", "features")
+known_features = {
+    n[: -len(".prop")]
+    for n in os.listdir(features_dir)
+    if n.endswith(".prop") and not n.endswith(".system.prop")
+}
+feature_of = {}
+for _e in apks_spec + ms_libs_spec + gen_xmls_spec + donor_spec:
+    _p = _e.get("module_path") or _e["path"]
+    if _e.get("feature") not in known_features:
+        sys.stderr.write(f"ERROR: manifest.json: {_p} has no known feature: {_e.get('feature')}\n")
+        sys.exit(1)
+    if not _e.get("optional"):
+        feature_of[_p] = _e["feature"]
+
+
+def read_tsv(name):
+    with open(os.path.join(repo_dir, "patch", name), encoding="utf-8") as fh:
+        return [line.rstrip("\n").split("\t") for line in fh][1:]
+
+
+flag_rows = read_tsv("feature_flags.tsv")
+if [r[0] for r in flag_rows] != [r[0] for r in read_tsv("floating_feature.patch.tsv")]:
+    sys.stderr.write("ERROR: feature_flags.tsv and floating_feature.patch.tsv list different keys\n")
+    sys.exit(1)
+for _r in flag_rows:
+    if _r[1] not in known_features:
+        sys.stderr.write(f"ERROR: feature_flags.tsv: {_r[0]} has no known feature: {_r[1]}\n")
+        sys.exit(1)
 
 PKG_RE = re.compile(r"package:\s+name='([^']+)'\s+versionCode='([0-9]+)'")
 PERM_RE = re.compile(r"^uses-permission(?:-sdk-23)?:\s+name='([^']+)'")
@@ -621,13 +654,13 @@ except Exception as exc:
 
 # 5. Build output zip from verified inputs
 module_dir = os.path.join(repo_dir, "module")
-patch_file = os.path.join(repo_dir, "patch", "floating_feature.patch.tsv")
 
 module_files = []
-for name in sorted(os.listdir(module_dir)):
-    full = os.path.join(module_dir, name)
-    if os.path.isfile(full):
-        module_files.append((full, name))
+for root, dirs, files in os.walk(module_dir):
+    dirs.sort()
+    for name in sorted(files):
+        full = os.path.join(root, name)
+        module_files.append((full, os.path.relpath(full, module_dir)))
 if not module_files:
     sys.stderr.write(f"ERROR: No files found in {module_dir}\n")
     sys.exit(1)
@@ -638,42 +671,56 @@ os.close(tmp_fd)
 
 try:
     with zipfile.ZipFile(tmp_zip_path, "w", compression=zipfile.ZIP_DEFLATED, allowZip64=True) as ozf:
-        # Write module/* at zip root
+        # Write module/** at zip root
         for src_path, arc_name in module_files:
             zi = zipfile.ZipInfo(arc_name)
-            mode = 0o755 if arc_name.endswith(".sh") else 0o644
+            mode = 0o755 if arc_name.endswith(".sh") or arc_name == "bin/a36ff" else 0o644
             zi.external_attr = (0o100000 | mode) << 16
             with open(src_path, "rb") as fh:
                 ozf.writestr(zi, fh.read(), compress_type=zipfile.ZIP_DEFLATED)
 
-        # Write patch/floating_feature.patch.tsv
-        zi_patch = zipfile.ZipInfo("patch/floating_feature.patch.tsv")
-        zi_patch.external_attr = (0o100000 | 0o644) << 16
-        with open(patch_file, "rb") as fh:
-            ozf.writestr(zi_patch, fh.read(), compress_type=zipfile.ZIP_DEFLATED)
+        # Write patch/*.tsv
+        for name in ("floating_feature.patch.tsv", "feature_flags.tsv"):
+            zi_patch = zipfile.ZipInfo("patch/" + name)
+            zi_patch.external_attr = (0o100000 | 0o644) << 16
+            with open(os.path.join(repo_dir, "patch", name), "rb") as fh:
+                ozf.writestr(zi_patch, fh.read(), compress_type=zipfile.ZIP_DEFLATED)
+
+        # Write the file-to-feature map that a36ff builds system/ from
+        zi_map = zipfile.ZipInfo("features/files.tsv")
+        zi_map.external_attr = (0o100000 | 0o644) << 16
+        ozf.writestr(
+            zi_map,
+            "".join(f"{p}\t{feature_of[p]}\n" for p in sorted(feature_of)),
+            compress_type=zipfile.ZIP_DEFLATED,
+        )
+
+        # system/ files go under payload/; a36ff links the enabled ones into system/
+        def packed(rel_path):
+            return "payload/" + rel_path if rel_path.startswith("system/") else rel_path
 
         # Write verified donor payload (4 lib64 + 6 XMLs)
         for rel_path, src_path in resolved_donor:
-            zi = zipfile.ZipInfo(rel_path)
+            zi = zipfile.ZipInfo(packed(rel_path))
             zi.external_attr = (0o100000 | 0o644) << 16
             with open(src_path, "rb") as fh:
                 ozf.writestr(zi, fh.read(), compress_type=zipfile.ZIP_DEFLATED)
 
         # Write extracted MediaSearch libs (4 .so)
         for rel_path, raw in extracted_ms_libs:
-            zi = zipfile.ZipInfo(rel_path)
+            zi = zipfile.ZipInfo(packed(rel_path))
             zi.external_attr = (0o100000 | 0o644) << 16
             ozf.writestr(zi, raw, compress_type=zipfile.ZIP_DEFLATED)
 
         # Write generated XMLs (4 XMLs)
         for rel_path, raw in generated_xml_blobs:
-            zi = zipfile.ZipInfo(rel_path)
+            zi = zipfile.ZipInfo(packed(rel_path))
             zi.external_attr = (0o100000 | 0o644) << 16
             ozf.writestr(zi, raw, compress_type=zipfile.ZIP_DEFLATED)
 
         # Write verified APKs (ZIP_STORED since APKs are already zip archives)
         for src_path, dest_path in resolved_apks:
-            ozf.write(src_path, arcname=dest_path, compress_type=zipfile.ZIP_STORED)
+            ozf.write(src_path, arcname=packed(dest_path), compress_type=zipfile.ZIP_STORED)
 
     if os.path.exists(out_zip_path) and not force:
         raise RuntimeError(f"Output file already exists (pass --force to overwrite): {out_zip_path}")
