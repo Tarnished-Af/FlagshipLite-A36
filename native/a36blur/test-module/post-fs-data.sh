@@ -4,6 +4,7 @@ MODDIR=${0%/*}
 if [ -f "$MODDIR/.starting" ]; then
   touch "$MODDIR/disable" "$MODDIR/skip_mount"
   rm -f "$MODDIR/.starting"
+  sh "$MODDIR/flag.sh" off
 else
   touch "$MODDIR/.starting"
 fi

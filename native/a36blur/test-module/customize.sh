@@ -18,6 +18,12 @@ users=$(grep -l libcompiler_rt.so $LIB/*.so /system_ext/lib64/*.so /vendor/lib64
   grep -vE '/(libcompiler_rt|libRSCpuRef|libgraphicsenv)\.so$')
 [ -z "$users" ] || { ui_print "$users"; abort "! These files also use libcompiler_rt.so. Nothing was changed."; }
 
+MAIN=/data/adb/modules/a36_flagship_clean
+[ -f "$MAIN/disable" ] || [ -f "$MAIN/update" ] || [ ! -f "$MAIN/system/etc/floating_feature.xml" ] &&
+  abort "! FlagshipLite A36 must be installed, on, and not waiting for a reboot."
+[ ! -f "$MAIN/system/lib64/libgui.so" ] || abort "! Turn Live blur off in FlagshipLite and soft reboot first."
+
 set_perm_recursive "$MODPATH" 0 0 0755 0644
 set_perm "$MODPATH/system/lib64/libcompiler_rt.so" 0 0 0644 u:object_r:system_lib_file:s0
-ui_print "- Checks passed. Soft reboot to test."
+sh "$MODPATH/flag.sh" on || abort "! Could not turn on the live blur flag. Nothing was changed."
+ui_print "- Checks passed, live blur flag on. Soft reboot to test."

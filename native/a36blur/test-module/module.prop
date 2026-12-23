@@ -1,6 +1,6 @@
 id=a36_own_blur_test
 name=A36 own blur (test)
-version=0.2
-versionCode=2
+version=0.3
+versionCode=3
 author=Tarnished-Af
 description=Test: live blur from our own code, no Samsung files. Keep Live blur off in FlagshipLite A36 while this is on.
