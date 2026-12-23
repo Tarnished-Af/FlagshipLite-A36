@@ -1,8 +1,8 @@
 # Known Issues & Limitations
 
 ## 1. Donor Firmware Dependency
-- **10 files come from the Galaxy S25 Ultra (`SM-S938B`, `S938BXXUCDZIF`) donor firmware, hash-verified** (see [Donor Firmware](donor-firmware.md)):
-  - 4 `system/lib64/*.so` libraries (`libui.so`, `libgui.so`, `libandroid_runtime.so`, `libC2paDps.camera.samsung.so`), all verified as required by user-reported on-device ablation tests ([Phone Tests](phone-tests.md)).
+- **7 files come from the Galaxy S25 Ultra (`SM-S938B`, `S938BXXUCDZIF`) donor firmware, hash-verified** (see [Donor Firmware](donor-firmware.md)):
+  - `system/lib64/libC2paDps.camera.samsung.so`, required in on-device tests ([Phone Tests](phone-tests.md)).
   - 6 XML permission/sysconfig configs whose full contents cannot be reconstructed solely from APK manifests via `aapt2` (`privapp-permissions` x4, `signature-permissions-com.samsung.android.app.interpreter.xml`, `preinstalled-packages-com.samsung.android.hwresourceshare.xml`).
 
 ## 2. Lockscreen Clock "Water-Drop" Glass Blur Bug
@@ -10,9 +10,7 @@
 - **Technical context:**
   - `SEC_FLOATING_FEATURE_GRAPHICS_SUPPORT_3D_SURFACE_TRANSITION_FLAG=TRUE` enables `ClockBlurManager` in Always On Display / Lockscreen (`SemBlurInfo.Builder.setBackgroundClipPath(Path)`).
   - Live `SurfaceFlinger` inspection shows `BlurRegion #3` with `rect=[0, 0, 1080, 2340]` and `pathData=6028` under `RE GLES (Ganesh)` / `KawaseDualFilterV2`.
-  - Leading suspects (still under investigation):
-    1. ABI/parcel layout mismatch between the overlaid `system/lib64/libgui.so` (`layer_state_t` serializes extra fields) and stock `/system/bin/surfaceflinger`.
-    2. Stock `surfaceflinger` (`KawaseDualFilterV2`) not clipping `BlurRegion` to `pathData` in `drawBlurRegion`.
+  - Cause: the stock `surfaceflinger` draws each blur as a rounded rectangle and has no code that uses the path. Our blur code skips shaped regions, so the clock gets no blur instead of blurring the whole wallpaper (not yet confirmed on the phone).
 - **Workaround:** Keep the water-drop clock blur toggle OFF in Lockscreen customization (general system blur on lockscreen widgets, shortcuts, shade, and quick panel works normally).
 
 ## 3. Call Screening Kept Off
@@ -29,7 +27,8 @@
 
 ## 5. Uneven Blur Strength (Keypad, Shade, Home-Screen Edit)
 - **Symptom:** Live background blur strength is uneven across surfaces: lockscreen keypad too strong, home-screen edit too strong, notification shade too weak.
-- **Status:** Known visual inconsistency; left unpatched.
+- **Cause:** One UI sends color settings (brightness range, contrast, saturation, gradient) with each blur. The stock `surfaceflinger` ignores them: `BlurFilter::drawBlurRegion` takes only shape, radius and alpha, and the program has no shader for the rest. The S25 Ultra libraries only passed the settings along, so they looked the same.
+- **Status:** Open. Strength can be tried live with `setprop debug.a36blur.scale <percent>`.
 
 ## 6. Bundled APK Auto-Install Testing Scope
 - **Limitation:** Bundled APK auto-install (`assets/apks/PhotoEditor_3.9.09.16.apk` in `module/boot-completed.sh`) was only tested on a phone that already had that APK installed; fresh installation when absent has not been verified on-device.
@@ -46,7 +45,7 @@
   - Runtime permissions (`READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, `ACCESS_MEDIA_LOCATION`) are granted again automatically on rooted boot by `module/boot-completed.sh`. The grants were verified by running the script by hand (all three showed `granted=true`); execution at boot after a cold-reboot re-root is not yet verified.
   - Settings stored by the app are lost.
   - `Interpreter` is not affected (its data survived).
-- **Unplanned cold-reboot note:** An unplanned cold reboot occurred once (boot reason `reboot,rollback_staged_install(vendor.fingerprint-default)`) after four soft reboots within about 15 minutes. No relation to the module's libraries was found; avoid repeated back-to-back soft reboots.
+- **Unplanned cold-reboot note:** An unplanned cold reboot occurred once (boot reason `reboot,rollback_staged_install(vendor.fingerprint-default)`) after four soft reboots within about 15 minutes. It happened again on 2026-12-24. The reason text matches Android's own recovery, which rolls back a pending update and restarts when a service (here the fingerprint service) stops four times within minutes. Leave a few minutes between soft reboots.
 
 ## 9. OfflineLanguageModel Is a Separate APK
 - **Change:** From 1.11.3 the 3.13 GB `OfflineLanguageModel` (`com.samsung.android.offline.languagemodel` `4.0.01.19`) is not packed into the module zip. `build.sh` copies the unchanged APK next to the zip and lists both files in `SHA256SUMS`.

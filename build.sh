@@ -12,7 +12,8 @@
 #       size and sha256
 #   - generated_xmls (4): XML configs generated from verified APKs using
 #       aapt2/aapt and fixed AOSP XML templates
-#   - donor: donor firmware identity plus files (10: 4 system/lib64/*.so +
+#   - own: files built from this repo (native/), verified by size and sha256
+#   - donor: donor firmware identity plus files (7: 1 system/lib64/*.so +
 #       6 XMLs) matched recursively in --donor-dir by size and sha256
 #
 # Dependencies (Linux):
@@ -55,8 +56,8 @@ Options:
                         is verified and copied unchanged into --out next to the
                         zip (not packed into it); if missing, the zip is still
                         built and a notice is printed.
-  --donor-dir <dir>     Directory searched recursively for the 4 lib64 libs and
-                        6 XMLs from donor firmware (matched by size + sha256)
+  --donor-dir <dir>     Directory searched recursively for 1 lib64 lib and 6 XMLs
+                        from donor firmware (matched by size + sha256)
   --out <dir>           Output directory: module zip, optional separate APK and
                         SHA256SUMS
   --no-apks             Pack no APKs. The module offers a download button for
@@ -213,6 +214,7 @@ ms_libs_spec = manifest.get("mediasearch_libs", [])
 gen_xmls_spec = manifest.get("generated_xmls", [])
 donor_obj = manifest.get("donor", {})
 donor_spec = donor_obj.get("files", []) if isinstance(donor_obj, dict) else []
+own_spec = manifest.get("own", [])
 no_apks = not apks_dir
 
 if not apks_spec:
@@ -240,7 +242,7 @@ known_features = {
     if n.endswith(".prop") and not n.endswith(".system.prop")
 }
 feature_of = {}
-for _e in apks_spec + ms_libs_spec + gen_xmls_spec + donor_spec:
+for _e in apks_spec + ms_libs_spec + gen_xmls_spec + own_spec + donor_spec:
     _p = _e.get("module_path") or _e["path"]
     if _e.get("feature") not in known_features:
         sys.stderr.write(f"ERROR: manifest.json: {_p} has no known feature: {_e.get('feature')}\n")
@@ -498,7 +500,18 @@ def preinstalled_packages_xml(pkg):
     return xml_text.encode("utf-8")
 
 
-# 1. Index and verify the 10 donor files in --donor-dir by size + sha256 (ignoring filenames)
+# 0. Verify the files built from this repo
+own_blobs = []
+for entry in own_spec:
+    with open(os.path.join(repo_dir, entry["file"]), "rb") as fh:
+        raw = fh.read()
+    if len(raw) != int(entry["size"]) or hashlib.sha256(raw).hexdigest() != entry["sha256"].lower():
+        sys.stderr.write(f"ERROR: {entry['file']} does not match manifest.json\n")
+        sys.exit(1)
+    own_blobs.append((entry["path"], raw))
+print(f"[OK] Verified {len(own_blobs)} file(s) built from this repo")
+
+# 1. Index and verify the 7 donor files in --donor-dir by size + sha256 (ignoring filenames)
 if not donor_dir:
     donor_spec = []
     print("[NOTICE] No --donor-dir: the module will ask for the firmware files.")
@@ -779,15 +792,15 @@ try:
         def packed(rel_path):
             return "payload/" + rel_path if rel_path.startswith("system/") else rel_path
 
-        # Write verified donor payload (4 lib64 + 6 XMLs)
+        # Write verified donor payload (1 lib64 + 6 XMLs)
         for rel_path, src_path in resolved_donor:
             zi = zipfile.ZipInfo(packed(rel_path))
             zi.external_attr = (0o100000 | 0o644) << 16
             with open(src_path, "rb") as fh:
                 ozf.writestr(zi, fh.read(), compress_type=zipfile.ZIP_DEFLATED)
 
-        # Write extracted MediaSearch libs (4 .so)
-        for rel_path, raw in extracted_ms_libs:
+        # Write our own files and the extracted MediaSearch libs (4 .so)
+        for rel_path, raw in own_blobs + extracted_ms_libs:
             zi = zipfile.ZipInfo(packed(rel_path))
             zi.external_attr = (0o100000 | 0o644) << 16
             ozf.writestr(zi, raw, compress_type=zipfile.ZIP_DEFLATED)

@@ -1,5 +1,6 @@
 *.apk
 *.so
+!native/prebuilt/*.so
 *.zip
 *.tflite
 *.img

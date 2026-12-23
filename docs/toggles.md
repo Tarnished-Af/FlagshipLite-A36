@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | `animations` | none | launcher animation type |
 | `aod_wallpaper` | none | the 3 AOD flags |
-| `live_blur` | `libgui`, `libui`, `libandroid_runtime`, `system.prop` | 3D surface transition, Relumino, wide color |
+| `live_blur` | our `libcompiler_rt.so`, `system.prop` | 3D surface transition, Relumino, wide color |
 | `galaxy_ai_core` | `SamsungAiCore` and its 2 XMLs | AI version, native AI switch |
 | `photo_assist` | `PhotoEditor` (installed to `/data`), `libC2paDps` | none |
 | `now_brief` | `SamsungSmartSuggestions` | Now Brief, Now Nudge, personalized data |
@@ -21,7 +21,7 @@
 
 File assignments are in `manifest.json` and flag assignments in `patch/feature_flags.tsv`. Files are certain, because each belongs to a named app or library. Some flags are grouped by name only: `camera_gallery`, `extras`, and `PERSONALIZED_DATA_CORE` under `now_brief`.
 
-`SEC_FLOATING_FEATURE_GRAPHICS_SUPPORT_3D_SURFACE_TRANSITION_FLAG` belongs to `live_blur` on purpose. With the stock libraries this flag removed all blur, so it must never be on without the donor libraries.
+`SEC_FLOATING_FEATURE_GRAPHICS_SUPPORT_3D_SURFACE_TRANSITION_FLAG` belongs to `live_blur` on purpose. It switches the phone from still-image blur to live blur, which is empty in the stock libraries. So it must never be on without our blur code.
 
 No feature is known to strictly require another. `recommends=` in a feature file only prints a note.
 
@@ -44,7 +44,7 @@ Nothing reboots by itself.
 
 ## Zips without Samsung files
 
-`build.sh --no-apks` packs none of the 7 APKs. With `--donor-dir` the zip still holds the 10 firmware files; without it, the zip holds no Samsung files at all.
+`build.sh --no-apks` packs none of the 7 APKs. With `--donor-dir` the zip still holds the 7 firmware files; without it, the zip holds no Samsung files at all.
 
 - A feature with missing files stays switched on but waits, and the rest of the module works. Animations, AOD wallpaper, Camera and Gallery extras, Small extras and the language model flags need no system files.
 - The module screen shows a **Download** button for each missing APK. It opens an APKMirror search for the exact version. If the page offers several variants, take the arm64-v8a one with the size shown on the module screen.

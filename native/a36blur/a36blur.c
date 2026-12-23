@@ -21,6 +21,9 @@ extern void free(void *p);
 extern int open(const char *path, int flags, ...);
 extern long read(int fd, void *buf, size_t n);
 extern int close(int fd);
+extern void *dlopen(const char *path, int flags);
+extern void *dlsym(void *lib, const char *name);
+extern int strcmp(const char *a, const char *b);
 extern int atoi(const char *s);
 extern int __system_property_get(const char *name, char *value);
 
@@ -45,11 +48,15 @@ _Static_assert(offsetof(struct blur_region, bg) == 0x60, "bg");
 _Static_assert(offsetof(struct blur_region, path) == 0x78, "path");
 _Static_assert(sizeof(struct blur_region) == 0x90, "size");
 
+/* The struct above was only checked on this firmware. */
+#define FIRMWARE "A366EXXUCDZIF"
+
 /* SurfaceComposerClient::Transaction::setBlurRegions(
- *     const sp<SurfaceControl>&, const std::vector<BlurRegion>&) in libgui */
-extern void *set_blur_regions(void *transaction, void *const *surface, const struct vec *regions)
-    __asm__("_ZN7android21SurfaceComposerClient11Transaction14setBlurRegionsERKNS_2spINS_14SurfaceControlEEE"
-            "RKNSt3__16vectorINS_10BlurRegionENS7_9allocatorIS9_EEEE");
+ *     const sp<SurfaceControl>&, const std::vector<BlurRegion>&) in libgui.
+ * Looked up at run time: a missing symbol must not stop the phone from starting. */
+#define SET_BLUR_REGIONS "_ZN7android21SurfaceComposerClient11Transaction14setBlurRegionsERKNS_2spINS_14SurfaceControlEEE" \
+                         "RKNSt3__16vectorINS_10BlurRegionENS7_9allocatorIS9_EEEE"
+static void *(*set_blur_regions)(void *transaction, void *const *surface, const struct vec *regions);
 
 static jmethodID m_radius, m_corners, m_alpha, m_rect, m_clip, m_curve, m_gradient, m_bg, m_path;
 static jfieldID f_rect[4], f_curve[6], f_bg[3], f_gradient[3];
@@ -212,6 +219,18 @@ static int setup(JNIEnv *env) {
 __attribute__((visibility("default"))) jint JNI_OnLoad(JavaVM *vm, void *reserved) {
     (void)reserved;
     JNIEnv *env = NULL;
+    char firmware[92] = "";
+    __system_property_get("ro.build.version.incremental", firmware);
+    if (strcmp(firmware, FIRMWARE)) {
+        LOGE("made for " FIRMWARE ", this is %s; nothing changed", firmware);
+        return JNI_VERSION_1_6;
+    }
+    void *gui = dlopen("libgui.so", 2 /* RTLD_NOW */);
+    if (gui) *(void **)&set_blur_regions = dlsym(gui, SET_BLUR_REGIONS);
+    if (!set_blur_regions) {
+        LOGE("libgui has no setBlurRegions; nothing changed");
+        return JNI_VERSION_1_6;
+    }
     if ((*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK) return JNI_VERSION_1_6;
     if (setup(env)) {
         LOGI("blur regions enabled");

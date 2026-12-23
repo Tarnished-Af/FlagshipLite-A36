@@ -8,6 +8,17 @@ if [ -d "$_other" ] && [ ! -f "$_other/disable" ] && [ ! -f "$_other/remove" ]; 
   abort "! The original A36 to Flagship module is still active. Disable it, soft reboot, then flash this again."
 fi
 
+# Our blur code is part of this module now. Its uninstall script would take the
+# live blur flag out of this module, so it must not run.
+_test=/data/adb/modules/a36_own_blur_test
+if [ -d "$_test" ]; then
+  printf '#!/system/bin/sh\nexit 0\n' > "$_test/uninstall.sh"
+  touch "$_test/remove"
+  ui_print "- The separate blur test module will be removed at the next soft reboot."
+fi
+[ "$(getprop ro.build.version.incremental)" = A366EXXUCDZIF ] ||
+  ui_print "! Live blur only works on A366EXXUCDZIF. Turn it off on this firmware."
+
 set_perm_recursive "$MODPATH" 0 0 0755 0644
 for _s in action.sh boot-completed.sh uninstall.sh bin/a36ff; do
   set_perm "$MODPATH/$_s" 0 0 0755

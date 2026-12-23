@@ -34,6 +34,13 @@
 - **`boot-completed.sh` permission grant:** With the three media permissions revoked, running the script by hand logged three 'Granted ... to com.samsung.mediasearch for user 0' lines and all three showed `granted=true`. Execution at boot after a cold-reboot re-root has not been verified yet.
 - **Interpreter:** Text translation works; live audio translation is still not working (unchanged; microphone permission is granted).
 
+## 2026-12-24 (Own blur code — SM-A366E `A366EXXUCDZIF`, Magic Mount rs)
+
+- **Own code, no Samsung libraries:** test module 0.3 and 0.4 started without new crashes. The log shows SystemUI and the launcher drawing blur through it.
+- **Look:** same as with the three S25 Ultra libraries. `debug.a36blur.scale` visibly changes the strength.
+- **Still wrong:** too strong in places, and wrong colors on the PIN pad (see [Known Issues](known-issues.md)).
+- **2.0.0-dev:** flash over 1.11.2, and turning Animations, Live blur and Now Brief off, passed.
+
 ## Summary
-- All 4 `system/lib64/*.so` libraries (`libui.so`, `libgui.so`, `libandroid_runtime.so`, `libC2paDps.camera.samsung.so`) are **required** for full functionality and remain in `manifest.json` under `donor.files`.
+- `libC2paDps.camera.samsung.so` is **required** and remains in `manifest.json` under `donor.files`.
 - 34 AI-model files are not shipped. 30 are byte-identical to stock A366EXXUCDZIF. The other 4 differ from stock: 2 objectremoval files (v6.2; the phone's stock model is v6.3) and 2 ailassomatting files (not present in stock). The phone uses its own models. Verified on SM-A366E (A366EXXUCDZIF): Object Eraser and the AI selection tool work as before.
