@@ -102,6 +102,11 @@ class TintTest {
         near(tints(300).get(0).alpha, 0.25f, "shade alpha"); near(tints(300).get(0).color[0], 0, "shade gray");
         check(tints(300).size() == 2, "shade and card");
 
+        Region edit = new Region(90, 1, 130, 315, 820, 1587, 5, 20, 250, 185, -8);
+        draw(300, edit);
+        near(tints(300).get(0).alpha, 0.6f * (1 - 165f / 245), "home edit card alpha");
+        check(tints(300).get(0).color[0] < 0.15f, "home edit card is not foggy");
+
         SemBlurRegionData[] many = new SemBlurRegionData[60];
         for (int i = 0; i < 60; i++) many[i] = card(1, i);
         draw(300, many);

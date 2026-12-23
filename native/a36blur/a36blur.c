@@ -18,6 +18,7 @@
 extern int __android_log_print(int prio, const char *tag, const char *fmt, ...);
 extern void *calloc(size_t n, size_t size);
 extern void free(void *p);
+extern void *memcpy(void *to, const void *from, size_t n);
 extern int open(const char *path, int flags, ...);
 extern long read(int fd, void *buf, size_t n);
 extern int close(int fd);
@@ -42,7 +43,7 @@ struct blur_region {
     float curve[6];      /* minX minY maxX maxY bias saturation */
     float bg[3];         /* amount minLevel maxLevel */
     float gradient[3];   /* amount pivotPercent direction */
-    struct vec path;     /* serialized shape; always empty here */
+    struct vec path;     /* serialized shape; always empty here, see cut_shape() */
 };
 _Static_assert(offsetof(struct blur_region, alpha) == 0x24, "alpha");
 _Static_assert(offsetof(struct blur_region, curve) == 0x48, "curve");
@@ -62,7 +63,7 @@ static void *(*set_blur_regions)(void *transaction, void *const *surface, const 
 
 static jmethodID m_radius, m_corners, m_alpha, m_rect, m_clip, m_curve, m_gradient, m_bg, m_path;
 static jfieldID f_rect[4], f_curve[6], f_bg[3], f_gradient[3];
-static int logged_path, logged_curve, logged_clamp;
+static int logged_curve, logged_clamp;
 
 /* Test settings, read on every call so "setprop" works without a restart. */
 static int setting(const char *name, int fallback) {
@@ -143,8 +144,9 @@ struct tint { float gray, alpha; };
 
 static float clamp(float v, float low, float high) { return v < low ? low : v > high ? high : v; }
 
-static int wide(const struct blur_region *b) {
-    return b->rect[2] - b->rect[0] >= WIDE_SIDE && b->rect[3] - b->rect[1] >= WIDE_SIDE;
+/* Backgrounds fill the screen. The large cards in home screen edit do not start at its corner. */
+static int is_background(const struct blur_region *b) {
+    return b->rect[0] <= 0 && b->rect[1] <= 0 && b->rect[2] - b->rect[0] >= WIDE_SIDE && b->rect[3] - b->rect[1] >= WIDE_SIDE;
 }
 
 /*
@@ -152,7 +154,7 @@ static int wide(const struct blur_region *b) {
  * dark colors, which no other surface seen so far does.
  */
 static int is_key(const struct blur_region *r, int i) {
-    return i > 0 && wide(&r[0]) && !wide(&r[i]) && r[i].curve[1] - r[i].curve[0] > 25.0f;
+    return i > 0 && is_background(&r[0]) && !is_background(&r[i]) && r[i].curve[1] - r[i].curve[0] > 25.0f;
 }
 
 /* Backgrounds: matched to a screenshot of the stock quick panel. */
@@ -257,8 +259,8 @@ static void apply(jlong tx, jlong surface, struct blur_region *r, int count) {
     set_blur_regions((void *)(uintptr_t)tx, &s, &v);
 }
 
-/* Draws the regions with their tints. Returns 0 if the window itself has to carry the blur. */
-static int draw_behind(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct blur_region *r, int count) {
+/* Draws the regions, the first ones ("whole") with their tints. Returns 0 if the window itself has to carry the blur. */
+static int draw_behind(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct blur_region *r, int whole, int count) {
     float backgrounds = (float)setting("debug.a36blur.tint", 100) / 100.0f;
     float cards = (float)setting("debug.a36blur.cards", CARDS) / 100.0f;
     float white = (float)setting("debug.a36blur.keys", KEYS_WHITE) / 100.0f;
@@ -276,15 +278,15 @@ static int draw_behind(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct 
         w->shown = 0;
         if (behind && have_layer(env, sc_class, tx, sc, &w->blur, BLUR_LAYER)) {
             int keypad = 0;
-            for (int i = 1; i < count && !keypad; i++) keypad = is_key(r, i);
-            if (keypad && !logged_keys) { logged_keys = 1; LOGI("PIN pad: %d regions", count); }
-            for (int i = 0; i < count; i++) {
+            for (int i = 1; i < whole && !keypad; i++) keypad = is_key(r, i);
+            if (keypad && !logged_keys) { logged_keys = 1; LOGI("PIN pad: %d regions", whole); }
+            for (int i = 0; i < whole; i++) {
                 struct tint t;
                 if (keypad && is_key(r, i)) {
                     /* Same blur as the background, so the button has its color. */
                     r[i].radius = r[0].radius;
                     t = (struct tint){ 1.0f, white };
-                } else if (wide(&r[i])) {
+                } else if (is_background(&r[i])) {
                     t = background_tint(&r[i]);
                     /* This looked too dark on the PIN pad. */
                     t.alpha *= keypad ? 0.0f : backgrounds;
@@ -317,21 +319,132 @@ static int draw_behind(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct 
     return done;
 }
 
+/*
+ * Shapes. One UI sends the lock screen clock as a region with a path, which
+ * this phone's surfaceflinger ignores: it would blur the whole rectangle. So
+ * the shape is cut into boxes, which it can draw.
+ */
+#define MAX_SPANS 6000
+#define MAX_BOXES 400        /* each box is one more thing to draw */
+#define MAX_TOLERANCE 8      /* pixels an edge may be off to save boxes */
+#define FAR 16000
+
+struct box { int32_t left, top, right, bottom; };
+struct strip { int32_t top, bottom, left[2], right[2]; };  /* edges: lowest and highest */
+
+static jclass c_region, c_iterator, c_rect;
+static jmethodID m_new_region, m_new_region_box, m_set_path, m_new_iterator, m_next, m_new_rect;
+static int shapes_ready, logged_shape;
+
+static int near_edge(const int32_t *edge, int32_t v, int tolerance) {
+    return v >= edge[1] - tolerance && v <= edge[0] + tolerance;
+}
+
+static void widen(int32_t *edge, int32_t v) {
+    if (v < edge[0]) edge[0] = v;
+    if (v > edge[1]) edge[1] = v;
+}
+
+/* Joins spans (sorted by top, then left) that follow each other downwards with nearly the same edges. */
+static int join_spans(const struct box *in, int n, int tolerance, struct strip *out, int max) {
+    int count = 0;
+    for (int i = 0; i < n; i++) {
+        int k = count - 1, looked = 0;
+        for (; k >= 0 && looked < 64; k--, looked++) {
+            struct strip *s = &out[k];
+            if (s->bottom != in[i].top || !near_edge(s->left, in[i].left, tolerance) || !near_edge(s->right, in[i].right, tolerance)) continue;
+            s->bottom = in[i].bottom;
+            widen(s->left, in[i].left);
+            widen(s->right, in[i].right);
+            break;
+        }
+        if (k >= 0 && looked < 64) continue;
+        if (count == max) return -1;
+        out[count++] = (struct strip){ in[i].top, in[i].bottom, { in[i].left, in[i].left }, { in[i].right, in[i].right } };
+    }
+    return count;
+}
+
+/* Writes at most max boxes that make up the path to out, as copies of the region. Returns their number, 0 if it cannot. */
+static int cut_shape(JNIEnv *env, jobject path, const struct blur_region *region, struct blur_region *out, int max) {
+    jobject clip = (*env)->NewObject(env, c_region, m_new_region_box, -FAR, -FAR, FAR, FAR);
+    jobject shape = clip ? (*env)->NewObject(env, c_region, m_new_region) : NULL;
+    if (!shape || !(*env)->CallBooleanMethod(env, shape, m_set_path, path, clip)) return 0;
+    jobject iterator = (*env)->NewObject(env, c_iterator, m_new_iterator, shape);
+    jobject rect = iterator ? (*env)->NewObject(env, c_rect, m_new_rect) : NULL;
+    struct box *spans = rect ? calloc(MAX_SPANS, sizeof(*spans)) : NULL;
+    struct strip *strips = spans ? calloc(MAX_BOXES, sizeof(*strips)) : NULL;
+    int n = 0, count = -1, tolerance = 1;
+    struct box all = { FAR, FAR, -FAR, -FAR };
+    while (strips && n < MAX_SPANS && (*env)->CallBooleanMethod(env, iterator, m_next, rect)) {
+        int32_t v[4];
+        for (int i = 0; i < 4; i++) v[i] = (*env)->GetIntField(env, rect, f_rect[i]);
+        struct box *b = &spans[n++];
+        *b = (struct box){ v[0], v[1], v[2], v[3] };
+        if (b->left < all.left) all.left = b->left;
+        if (b->top < all.top) all.top = b->top;
+        if (b->right > all.right) all.right = b->right;
+        if (b->bottom > all.bottom) all.bottom = b->bottom;
+    }
+    if (n > 0 && n < MAX_SPANS && !(*env)->ExceptionCheck(env))
+        while (tolerance <= MAX_TOLERANCE && (count = join_spans(spans, n, tolerance, strips, max)) < 0) tolerance++;
+
+    /* A path outside of its rectangle must be relative to it. */
+    const int32_t *area = region->rect;
+    int inside = all.left >= area[0] - 2 && all.top >= area[1] - 2 && all.right <= area[2] + 2 && all.bottom <= area[3] + 2;
+    int32_t dx = inside ? 0 : area[0], dy = inside ? 0 : area[1];
+    if (!logged_shape) {
+        logged_shape = 1;
+        LOGI("shape: path=%d,%d,%d,%d %s, %d spans, %d boxes, tolerance %d",
+             all.left, all.top, all.right, all.bottom, inside ? "in rect" : "relative", n, count, tolerance);
+    }
+    for (int i = 0; i < count; i++) {
+        const struct strip *s = &strips[i];
+        out[i] = *region;
+        for (int c = 0; c < 8; c++) out[i].corners[c] = 0.0f;
+        out[i].rect[0] = dx + (s->left[0] + s->left[1]) / 2;
+        out[i].rect[1] = dy + s->top;
+        out[i].rect[2] = dx + (s->right[0] + s->right[1]) / 2;
+        out[i].rect[3] = dy + s->bottom;
+    }
+    free(strips);
+    free(spans);
+    return count > 0 ? count : 0;
+}
+
+static jclass keep_class(JNIEnv *env, const char *name) {
+    jclass c = (*env)->FindClass(env, name);
+    return c ? (*env)->NewGlobalRef(env, c) : NULL;
+}
+
+static int setup_shapes(JNIEnv *env) {
+    return (c_region = keep_class(env, "android/graphics/Region")) &&
+        (c_iterator = keep_class(env, "android/graphics/RegionIterator")) &&
+        (c_rect = keep_class(env, "android/graphics/Rect")) &&
+        (m_new_region = (*env)->GetMethodID(env, c_region, "<init>", "()V")) &&
+        (m_new_region_box = (*env)->GetMethodID(env, c_region, "<init>", "(IIII)V")) &&
+        (m_set_path = (*env)->GetMethodID(env, c_region, "setPath", "(Landroid/graphics/Path;Landroid/graphics/Region;)Z")) &&
+        (m_new_iterator = (*env)->GetMethodID(env, c_iterator, "<init>", "(Landroid/graphics/Region;)V")) &&
+        (m_next = (*env)->GetMethodID(env, c_iterator, "next", "(Landroid/graphics/Rect;)Z")) &&
+        (m_new_rect = (*env)->GetMethodID(env, c_rect, "<init>", "()V"));
+}
+
 static void set_regions(JNIEnv *env, jclass clazz, jlong tx, jlong sc, jobjectArray regions) {
     if (!tx || !sc) return;
     jsize n = regions ? (*env)->GetArrayLength(env, regions) : 0;
     struct blur_region *r = n > 0 ? calloc((size_t)n, sizeof(*r)) : NULL;
     if (n > 0 && !r) return;
 
-    int used = 0;
+    int used = 0, boxes = 0;
+    int max_boxes = shapes_ready ? setting("debug.a36blur.shape", MAX_BOXES) : 0;  /* 0: off */
+    if (max_boxes > MAX_BOXES) max_boxes = MAX_BOXES;
+    struct blur_region *shape = NULL;
     for (jsize i = 0; i < n; i++) {
         if ((*env)->PushLocalFrame(env, 16)) break;
         jobject o = (*env)->GetObjectArrayElement(env, regions, i);
-        if (o && (*env)->CallObjectMethod(env, o, m_path)) {
-            /* A shape we cannot pass on yet: no blur looks better than a blurred box. */
-            if (!logged_path) { logged_path = 1; LOGI("skipped a shaped blur region"); }
-        } else if (o) {
-            struct blur_region *b = &r[used++];
+        if (o) {
+            struct blur_region *b = &r[used];
+            *b = (struct blur_region){ 0 };
             /* What "not set" means for each effect. */
             b->curve[2] = b->curve[3] = 255.0f;
             b->bg[2] = 1.0f;
@@ -347,16 +460,39 @@ static void set_regions(JNIEnv *env, jclass clazz, jlong tx, jlong sc, jobjectAr
             read_floats(env, o, m_curve, f_curve, 6, b->curve);
             read_floats(env, o, m_bg, f_bg, 3, b->bg);
             read_floats(env, o, m_gradient, f_gradient, 3, b->gradient);
+
+            jobject path = (*env)->CallObjectMethod(env, o, m_path);
+            if (!path) {
+                used++;
+            } else if (!boxes && max_boxes > 0 && (shape = calloc(MAX_BOXES, sizeof(*shape)))) {
+                report(b, i, n);
+                boxes = cut_shape(env, path, b, shape, max_boxes);
+                if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); boxes = 0; }
+                /* No blur looks better than a blurred rectangle. */
+                if (!boxes) { free(shape); shape = NULL; }
+            }
         }
         (*env)->PopLocalFrame(env, NULL);
-        if ((*env)->ExceptionCheck(env)) { free(r); return; }
+        if ((*env)->ExceptionCheck(env)) { free(shape); free(r); return; }
+    }
+    int whole = used;  /* the boxes come after the ordinary regions */
+    if (boxes) {
+        struct blur_region *both = calloc((size_t)(used + boxes), sizeof(*both));
+        if (both) {
+            memcpy(both, r, (size_t)used * sizeof(*both));
+            memcpy(both + used, shape, (size_t)boxes * sizeof(*both));
+            free(r);
+            r = both;
+            used += boxes;
+        }
+        free(shape);
     }
 
     int scale = setting("debug.a36blur.scale", 100);
     int max = setting("debug.a36blur.max", 0);
     int plain = setting("debug.a36blur.plain", 0);
     for (int i = 0; i < used; i++) {
-        report(&r[i], i, used);
+        if (i < whole) report(&r[i], i, whole);
         if (scale >= 0 && scale <= 400) r[i].radius = r[i].radius * (uint32_t)scale / 100;
         if (max > 0 && r[i].radius > (uint32_t)max) r[i].radius = (uint32_t)max;
         if (plain) {
@@ -364,7 +500,7 @@ static void set_regions(JNIEnv *env, jclass clazz, jlong tx, jlong sc, jobjectAr
             r[i].curve[2] = r[i].curve[3] = 255.0f;
         }
     }
-    if (!layers_ready || !draw_behind(env, clazz, tx, sc, r, used)) apply(tx, sc, r, used);
+    if (!layers_ready || !draw_behind(env, clazz, tx, sc, r, whole, used)) apply(tx, sc, r, used);
     free(r);
 }
 
@@ -420,6 +556,12 @@ static int setup(JNIEnv *env) {
     if (!c || (*env)->RegisterNatives(env, c, &method, 1) != JNI_OK) return 0;
     for (int i = 0; i < 2; i++)
         if ((*env)->RegisterNatives(env, c, &reports[i], 1) != JNI_OK) (*env)->ExceptionClear(env);
+
+    shapes_ready = setup_shapes(env);
+    if (!shapes_ready) {
+        (*env)->ExceptionClear(env);
+        LOGE("no access to regions; shaped blur is off");
+    }
 
     layers_ready = (s_create = (*env)->GetStaticMethodID(env, c, "nativeCreate",
                       "(Landroid/view/SurfaceSession;Ljava/lang/String;IIIIJLandroid/os/Parcel;)J")) &&
