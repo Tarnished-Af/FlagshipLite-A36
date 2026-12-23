@@ -10,7 +10,8 @@ mkdir -p "$out"; out=$(cd "$out" && pwd)
 if [ "${1:-}" = test ]; then
   javac -d "$tmp/classes" $(find "$here/test/src" -name '*.java')
   clang -O1 -fPIC -shared -Wl,-Bsymbolic -Wall -idirafter "$here/../include" "$here/a36blur.c" "$here/test/host.c" -o "$tmp/test.so"
-  exec java -cp "$tmp/classes" android.view.SurfaceControl "$tmp/test.so"
+  clang -shared -fPIC "$here/test/release.c" -o "$tmp/release.so"
+  exec java -cp "$tmp/classes" android.view.SurfaceControl "$tmp/test.so" "$tmp/release.so"
 fi
 
 cc="clang --target=aarch64-linux-android30 -ffreestanding -fPIC -shared -nostdlib -fuse-ld=lld -O2"
@@ -22,7 +23,7 @@ stub() {
 }
 stub liblog.so __android_log_print
 stub libdl.so dlopen dlsym
-stub libc.so strcmp calloc free open read close atoi __system_property_get abort memset memcpy
+stub libc.so pthread_mutex_lock pthread_mutex_unlock strcmp calloc free open read close atoi __system_property_get abort memset memcpy
 
 # The original libcompiler_rt.so holds LLVM's open-source builtins and a few
 # RenderScript files link to it, so ours carries the same functions.
