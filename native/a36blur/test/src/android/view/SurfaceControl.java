@@ -1,8 +1,8 @@
 package android.view; public class SurfaceControl{static native void nativeSetBlurRegionsEx(long a,long b,SemBlurRegionData[] r);static native void nativeSetBackgroundBlurColorCurve(long a,long b,float[] c);static native void nativeSetBlurClamp(long a,long b,boolean c);
 
-static long nativeCreate(SurfaceSession s,String n,int w,int h,int f,int flags,long parent,android.os.Parcel p){if(flags!=0x20000||f!=-3)throw new AssertionError();TintTest.Layer l=new TintTest.Layer();l.parent=parent;long id=TintTest.next++;TintTest.layers.put(id,l);return id;}
+static long nativeCreate(SurfaceSession s,String n,int w,int h,int f,int flags,long parent,android.os.Parcel p){if((flags&~0x4000)!=0x20000||f!=-3)throw new AssertionError();TintTest.Layer l=new TintTest.Layer();l.parent=parent;if((flags&0x4000)!=0)l.color=new float[]{-1,-1,-1};long id=TintTest.next++;TintTest.layers.put(id,l);return id;}
 static native long nativeGetNativeSurfaceControlFinalizer();
-static native int released();static native int blurCount(long sc);static native int lastRadius(long sc);
+static native void behind(int on);static native int released();static native int blurCount(long sc);static native int lastRadius(long sc);
 static int nativeGetLayerId(long sc){return (int)sc;}
 static void nativeSetLayer(long t,long s,int z){TintTest.layers.get(s).z=z;}
 static void nativeSetAlpha(long t,long s,float a){TintTest.layers.get(s).alpha=a;}
