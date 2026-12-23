@@ -46,9 +46,9 @@ extern void *set_blur_regions(void *transaction, void *const *surface, const str
     __asm__("_ZN7android21SurfaceComposerClient11Transaction14setBlurRegionsERKNS_2spINS_14SurfaceControlEEE"
             "RKNSt3__16vectorINS_10BlurRegionENS7_9allocatorIS9_EEEE");
 
-static jmethodID m_radius, m_corners, m_alpha, m_rect, m_clip, m_curve, m_gradient, m_bg;
+static jmethodID m_radius, m_corners, m_alpha, m_rect, m_clip, m_curve, m_gradient, m_bg, m_path;
 static jfieldID f_rect[4], f_curve[6], f_bg[3], f_gradient[3];
-static int logged;
+static int logged, logged_path, logged_curve, logged_clamp;
 
 static void read_ints(JNIEnv *env, jobject region, jmethodID getter, const jfieldID *f, int32_t *out) {
     jobject o = (*env)->CallObjectMethod(env, region, getter);
@@ -73,7 +73,10 @@ static void set_regions(JNIEnv *env, jclass clazz, jlong tx, jlong sc, jobjectAr
     for (jsize i = 0; i < n; i++) {
         if ((*env)->PushLocalFrame(env, 16)) break;
         jobject o = (*env)->GetObjectArrayElement(env, regions, i);
-        if (o) {
+        if (o && (*env)->CallObjectMethod(env, o, m_path)) {
+            /* A shape we cannot pass on yet: no blur looks better than a blurred box. */
+            if (!logged_path) { logged_path = 1; LOGI("skipped a shaped blur region"); }
+        } else if (o) {
             struct blur_region *b = &r[used++];
             /* What "not set" means for each effect. */
             b->curve[2] = b->curve[3] = 255.0f;
@@ -106,6 +109,17 @@ static void set_regions(JNIEnv *env, jclass clazz, jlong tx, jlong sc, jobjectAr
     free(r);
 }
 
+/* Not implemented; only reports that the system asked for them. */
+static void set_curve(JNIEnv *env, jclass clazz, jlong tx, jlong sc, jfloatArray curve) {
+    (void)env; (void)clazz; (void)tx; (void)sc; (void)curve;
+    if (!logged_curve) { logged_curve = 1; LOGI("layer color curve requested"); }
+}
+
+static void set_clamp(JNIEnv *env, jclass clazz, jlong tx, jlong sc, jboolean clamp) {
+    (void)env; (void)clazz; (void)tx; (void)sc;
+    if (!logged_clamp) { logged_clamp = 1; LOGI("blur clamp requested: %d", clamp); }
+}
+
 static int get_fields(JNIEnv *env, const char *cls, const char *type, const char *const *names, int n, jfieldID *out) {
     jclass c = (*env)->FindClass(env, cls);
     if (!c) return 0;
@@ -121,6 +135,9 @@ static int setup(JNIEnv *env) {
     static const char *const gradient[] = {"mPercent", "mPivotPercent", "mDirection"};
     static const JNINativeMethod method = {
         "nativeSetBlurRegionsEx", "(JJ[Landroid/view/SemBlurRegionData;)V", (void *)set_regions};
+    static const JNINativeMethod reports[] = {
+        {"nativeSetBackgroundBlurColorCurve", "(JJ[F)V", (void *)set_curve},
+        {"nativeSetBlurClamp", "(JJZ)V", (void *)set_clamp}};
 
     jclass c = (*env)->FindClass(env, "android/view/SemBlurRegionData");
     if (!c) return 0;
@@ -133,13 +150,18 @@ static int setup(JNIEnv *env) {
     if (!(m_gradient = (*env)->GetMethodID(env, c, "getBlurGradient", "()Landroid/view/SemBlurInfo$BlurGradient;"))) return 0;
     if (!(m_bg = (*env)->GetMethodID(env, c, "getBGColorAdjustment", "()Landroid/view/SemBlurInfo$BGColorAdjustment;"))) return 0;
 
+    if (!(m_path = (*env)->GetMethodID(env, c, "getPath", "()Landroid/graphics/Path;"))) return 0;
+
     if (!get_fields(env, "android/graphics/Rect", "I", rect, 4, f_rect)) return 0;
     if (!get_fields(env, "android/view/SemBlurInfo$ColorCurve", "F", curve, 6, f_curve)) return 0;
     if (!get_fields(env, "android/view/SemBlurInfo$BGColorAdjustment", "F", bg, 3, f_bg)) return 0;
     if (!get_fields(env, "android/view/SemBlurInfo$BlurGradient", "F", gradient, 3, f_gradient)) return 0;
 
     c = (*env)->FindClass(env, "android/view/SurfaceControl");
-    return c && (*env)->RegisterNatives(env, c, &method, 1) == JNI_OK;
+    if (!c || (*env)->RegisterNatives(env, c, &method, 1) != JNI_OK) return 0;
+    for (int i = 0; i < 2; i++)
+        if ((*env)->RegisterNatives(env, c, &reports[i], 1) != JNI_OK) (*env)->ExceptionClear(env);
+    return 1;
 }
 
 __attribute__((visibility("default"))) jint JNI_OnLoad(JavaVM *vm, void *reserved) {

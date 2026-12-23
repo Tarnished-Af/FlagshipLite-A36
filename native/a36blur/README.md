@@ -1,6 +1,7 @@
 # a36blur
 
-Live blur from our own code, with no Samsung files. **Experimental: not yet tested on a phone.**
+Live blur from our own code, with no Samsung files. **Experimental.** On the phone it loads and
+starts without crashes (2026-12-24); drawing blur through it is not confirmed yet.
 
 On the A36, `libandroid_runtime.so` ships `nativeSetBlurRegionsEx`, `nativeSetBlurClamp`,
 `nativeSetBackgroundBlurColorCurve` and `nativeSetMagnifierRegion` as empty functions. The call
@@ -10,7 +11,11 @@ that sends blur regions to the display system (`setBlurRegions` in `libgui.so`) 
 startup for old RenderScript code; our file takes that name, and its `JNI_OnLoad` registers the method.
 The Java names and the struct layout come from inspecting A366EXXUCDZIF and S938BXXUCDZIF.
 
-Left out: shaped (path) blur, blur clamp, layer colour curve and the magnifier.
+The firmware only takes this path when `SEC_FLOATING_FEATURE_GRAPHICS_SUPPORT_3D_SURFACE_TRANSITION_FLAG`
+is `TRUE`; otherwise the quick panel uses a captured still image (`SUPPORT_CAPTURED_BLUR`). The test
+module adds the flag to FlagshipLite's `floating_feature.xml` (`flag.sh`) and takes it out when removed.
+
+Left out: shaped (path) blur, which is skipped, blur clamp, layer colour curve and the magnifier.
 The file also carries LLVM's open-source compiler-rt builtins (Apache-2.0 with LLVM exception), like
 the original. Checked against the A366EXXUCDZIF files: only x87 helpers, `__enable_execute_stack`
 and `__gcc_personality_v0` are left out, and none of the libraries that name the file import from it.
