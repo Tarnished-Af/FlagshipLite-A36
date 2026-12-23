@@ -23,7 +23,7 @@ stub() {
 }
 stub libgui.so "$sym"
 stub liblog.so __android_log_print
-stub libc.so calloc free abort memset memcpy
+stub libc.so calloc free open read close atoi __system_property_get abort memset memcpy
 
 # The original libcompiler_rt.so holds LLVM's open-source builtins and a few
 # RenderScript files link to it, so ours carries the same functions.

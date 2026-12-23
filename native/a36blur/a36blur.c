@@ -18,6 +18,11 @@
 extern int __android_log_print(int prio, const char *tag, const char *fmt, ...);
 extern void *calloc(size_t n, size_t size);
 extern void free(void *p);
+extern int open(const char *path, int flags, ...);
+extern long read(int fd, void *buf, size_t n);
+extern int close(int fd);
+extern int atoi(const char *s);
+extern int __system_property_get(const char *name, char *value);
 
 /* std::vector as laid out by libc++ */
 struct vec { void *begin, *end, *cap; };
@@ -48,7 +53,40 @@ extern void *set_blur_regions(void *transaction, void *const *surface, const str
 
 static jmethodID m_radius, m_corners, m_alpha, m_rect, m_clip, m_curve, m_gradient, m_bg, m_path;
 static jfieldID f_rect[4], f_curve[6], f_bg[3], f_gradient[3];
-static int logged, logged_path, logged_curve, logged_clamp;
+static int logged_path, logged_curve, logged_clamp;
+
+/* Test settings, read on every call so "setprop" works without a restart. */
+static int setting(const char *name, int fallback) {
+    char value[92] = "";
+    return __system_property_get(name, value) > 0 ? atoi(value) : fallback;
+}
+
+/* Logs each different look once per app: strength, colors and gradient. */
+static void report(const struct blur_region *b, int index, int count) {
+    static struct { uint32_t radius; float look[12]; } seen[48];
+    static int n_seen;
+    static char app[64];
+    float look[12];
+    for (int i = 0; i < 6; i++) look[i] = b->curve[i];
+    for (int i = 0; i < 3; i++) { look[6 + i] = b->bg[i]; look[9 + i] = b->gradient[i]; }
+    for (int s = 0; s < n_seen; s++) {
+        int same = seen[s].radius == b->radius;
+        for (int i = 0; same && i < 12; i++) same = seen[s].look[i] == look[i];
+        if (same) return;
+    }
+    if (n_seen == 48) return;
+    seen[n_seen].radius = b->radius;
+    for (int i = 0; i < 12; i++) seen[n_seen].look[i] = look[i];
+    n_seen++;
+    if (!app[0]) {
+        int fd = open("/proc/self/cmdline", 02000000 /* O_CLOEXEC */);
+        if (fd >= 0) { read(fd, app, sizeof(app) - 1); close(fd); }
+    }
+    LOGI("%s %d/%d radius=%u alpha=%.2f rect=%d,%d,%d,%d curve=%.0f,%.0f,%.0f,%.0f,%.2f,%.2f bg=%.2f,%.2f,%.2f gradient=%.2f,%.2f,%.2f",
+         app, index + 1, count, b->radius, (double)b->alpha, b->rect[0], b->rect[1], b->rect[2], b->rect[3],
+         (double)look[0], (double)look[1], (double)look[2], (double)look[3], (double)look[4], (double)look[5],
+         (double)look[6], (double)look[7], (double)look[8], (double)look[9], (double)look[10], (double)look[11]);
+}
 
 static void read_ints(JNIEnv *env, jobject region, jmethodID getter, const jfieldID *f, int32_t *out) {
     jobject o = (*env)->CallObjectMethod(env, region, getter);
@@ -98,10 +136,17 @@ static void set_regions(JNIEnv *env, jclass clazz, jlong tx, jlong sc, jobjectAr
         if ((*env)->ExceptionCheck(env)) { free(r); return; }
     }
 
-    if (used && !logged) {
-        logged = 1;
-        LOGI("first blur: regions=%d radius=%u alpha=%.2f rect=%d,%d,%d,%d", used, r[0].radius,
-             (double)r[0].alpha, r[0].rect[0], r[0].rect[1], r[0].rect[2], r[0].rect[3]);
+    int scale = setting("debug.a36blur.scale", 100);
+    int max = setting("debug.a36blur.max", 0);
+    int plain = setting("debug.a36blur.plain", 0);
+    for (int i = 0; i < used; i++) {
+        report(&r[i], i, used);
+        if (scale >= 0 && scale <= 400) r[i].radius = r[i].radius * (uint32_t)scale / 100;
+        if (max > 0 && r[i].radius > (uint32_t)max) r[i].radius = (uint32_t)max;
+        if (plain) {
+            r[i].curve[0] = r[i].curve[1] = r[i].curve[4] = r[i].curve[5] = 0.0f;
+            r[i].curve[2] = r[i].curve[3] = 255.0f;
+        }
     }
     void *surface = (void *)(uintptr_t)sc;
     struct vec v = { r, r + used, r + used };
