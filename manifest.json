@@ -38,6 +38,7 @@
   "apks": [
     {
       "path": "system/priv-app/BixbyInterpreter/BixbyInterpreter.apk",
+      "feature": "interpreter",
       "package": "com.samsung.android.app.interpreter",
       "versionName": "1.2.15.14",
       "versionCode": 121514000,
@@ -54,6 +55,7 @@
     },
     {
       "path": "system/priv-app/HWResourceShare/HWResourceShare.apk",
+      "feature": "camera_share",
       "package": "com.samsung.android.hwresourceshare",
       "versionName": "1.9.00.13",
       "versionCode": 190001013,
@@ -70,6 +72,7 @@
     },
     {
       "path": "system/priv-app/MediaSearch/MediaSearch.apk",
+      "feature": "nl_search",
       "package": "com.samsung.mediasearch",
       "versionName": "9.0.00.11",
       "versionCode": 900000011,
@@ -86,6 +89,7 @@
     },
     {
       "path": "system/priv-app/SamsungAiCore/SamsungAiCore.apk",
+      "feature": "galaxy_ai_core",
       "package": "com.samsung.android.aicore",
       "versionName": "2.1.09.57",
       "versionCode": 210957300,
@@ -102,6 +106,7 @@
     },
     {
       "path": "system/priv-app/SamsungSmartSuggestions/SamsungSmartSuggestions.apk",
+      "feature": "now_brief",
       "package": "com.samsung.android.smartsuggestions",
       "versionName": "7.3.30.7",
       "versionCode": 733007000,
@@ -118,6 +123,7 @@
     },
     {
       "path": "system/priv-app/SemanticSearchCore/SemanticSearchCore.apk",
+      "feature": "nl_search",
       "package": "com.samsung.android.ssco",
       "versionName": "1.0.00.1",
       "versionCode": 100001000,
@@ -134,6 +140,7 @@
     },
     {
       "path": "system/priv-app/PhotoEditor_Full/PhotoEditor_Full.apk",
+      "feature": "photo_assist",
       "package": "com.sec.android.mimage.photoretouching",
       "versionName": "3.9.09.16",
       "versionCode": 390916100,
@@ -151,6 +158,7 @@
     },
     {
       "path": "system/priv-app/OfflineLanguageModel_stub/OfflineLanguageModel_stub.apk",
+      "feature": "offline_llm",
       "package": "com.samsung.android.offline.languagemodel",
       "versionName": "4.0.01.19",
       "versionCode": 400119000,
@@ -172,6 +180,7 @@
   "mediasearch_libs": [
     {
       "path": "system/priv-app/MediaSearch/lib/arm64/libmediasearch.so",
+      "feature": "nl_search",
       "apk_package": "com.samsung.mediasearch",
       "apk_entry": "lib/arm64-v8a/libmediasearch.so",
       "size": 34368,
@@ -181,6 +190,7 @@
     },
     {
       "path": "system/priv-app/MediaSearch/lib/arm64/libsentencepiece.so",
+      "feature": "nl_search",
       "apk_package": "com.samsung.mediasearch",
       "apk_entry": "lib/arm64-v8a/libsentencepiece.so",
       "size": 1979872,
@@ -190,6 +200,7 @@
     },
     {
       "path": "system/priv-app/MediaSearch/lib/arm64/libsse_semantic.so",
+      "feature": "nl_search",
       "apk_package": "com.samsung.mediasearch",
       "apk_entry": "lib/arm64-v8a/libsse_semantic.so",
       "size": 2165896,
@@ -199,6 +210,7 @@
     },
     {
       "path": "system/priv-app/MediaSearch/lib/arm64/libtensorflowlite_jni.so",
+      "feature": "nl_search",
       "apk_package": "com.samsung.mediasearch",
       "apk_entry": "lib/arm64-v8a/libtensorflowlite_jni.so",
       "size": 4320472,
@@ -210,6 +222,7 @@
   "generated_xmls": [
     {
       "path": "system/etc/default-permissions/default-permissions-com.samsung.mediasearch.xml",
+      "feature": "nl_search",
       "generator": "aapt2_dangerous_permissions",
       "apk_package": "com.samsung.mediasearch",
       "how": "Generated via aapt2 dump permissions on MediaSearch.apk filtered against AOSP dangerous runtime permissions, formatted as <exceptions><exception><permission fixed=\"false\"/>...</exception></exceptions>.",
@@ -218,6 +231,7 @@
     },
     {
       "path": "system/etc/sysconfig/preinstalled-packages-com.samsung.android.aicore.xml",
+      "feature": "galaxy_ai_core",
       "generator": "preinstalled_packages_template",
       "apk_package": "com.samsung.android.aicore",
       "how": "Generated from APK package name via aapt2 dump badging using fixed AOSP <install-in-user-type> FULL+PROFILE sysconfig XML template.",
@@ -226,6 +240,7 @@
     },
     {
       "path": "system/etc/sysconfig/preinstalled-packages-com.samsung.android.app.interpreter.xml",
+      "feature": "interpreter",
       "generator": "preinstalled_packages_template",
       "apk_package": "com.samsung.android.app.interpreter",
       "how": "Generated from APK package name via aapt2 dump badging using fixed AOSP <install-in-user-type> FULL+PROFILE sysconfig XML template.",
@@ -234,6 +249,7 @@
     },
     {
       "path": "system/etc/sysconfig/preinstalled-packages-com.samsung.mediasearch.xml",
+      "feature": "nl_search",
       "generator": "preinstalled_packages_template",
       "apk_package": "com.samsung.mediasearch",
       "how": "Generated from APK package name via aapt2 dump badging using fixed AOSP <install-in-user-type> FULL+PROFILE sysconfig XML template.",
@@ -249,6 +265,7 @@
     "files": [
       {
         "path": "system/lib64/libC2paDps.camera.samsung.so",
+        "feature": "photo_assist",
         "type": "lib",
         "size": 10556560,
         "sha256": "25c8265fa1419ca446fdf52d114a430b870bdb38d8617b3a3215e66941a63d6e",
@@ -258,6 +275,7 @@
       },
       {
         "path": "system/lib64/libandroid_runtime.so",
+        "feature": "live_blur",
         "type": "lib",
         "size": 3271472,
         "sha256": "94426b4178088372552ecbb35905bd4ebfe3ce726cbe751690b72c618e1c3125",
@@ -267,6 +285,7 @@
       },
       {
         "path": "system/lib64/libgui.so",
+        "feature": "live_blur",
         "type": "lib",
         "size": 2135728,
         "sha256": "fdb8022f3534febf7347d326ad7f970ce0040e4ab5e01dd0738e90b8e2240383",
@@ -276,6 +295,7 @@
       },
       {
         "path": "system/lib64/libui.so",
+        "feature": "live_blur",
         "type": "lib",
         "size": 444088,
         "sha256": "30fc07ae3cb609b17c011675b18c862b20eed3fd20be8a50e539cb5ecf509958",
@@ -285,6 +305,7 @@
       },
       {
         "path": "system/etc/permissions/privapp-permissions-com.samsung.android.aicore.xml",
+        "feature": "galaxy_ai_core",
         "type": "xml",
         "size": 508,
         "sha256": "2869c5b76787f90c5b3c12a6780912bc20b0541602694c8fd0fc8ae4c029a18b",
@@ -293,6 +314,7 @@
       },
       {
         "path": "system/etc/permissions/privapp-permissions-com.samsung.android.app.interpreter.xml",
+        "feature": "interpreter",
         "type": "xml",
         "size": 622,
         "sha256": "d08fe8d6b9134c4c694c0205fc86cb1617aba12f11218d1cc415b537ffa2b742",
@@ -302,6 +324,7 @@
       },
       {
         "path": "system/etc/permissions/privapp-permissions-com.samsung.android.hwresourceshare.xml",
+        "feature": "camera_share",
         "type": "xml",
         "size": 2760,
         "sha256": "f533373ad897ba844be71273ea74cf1b826c6ccf0f446048498a8f3e609db6ab",
@@ -310,6 +333,7 @@
       },
       {
         "path": "system/etc/permissions/privapp-permissions-com.samsung.mediasearch.xml",
+        "feature": "nl_search",
         "type": "xml",
         "size": 1616,
         "sha256": "0e1981b706b25cf5c20eda8b7691e08eeaefa47ae6103f529baea8ffd89212ef",
@@ -319,6 +343,7 @@
       },
       {
         "path": "system/etc/permissions/signature-permissions-com.samsung.android.app.interpreter.xml",
+        "feature": "interpreter",
         "type": "xml",
         "size": 870,
         "sha256": "32ef516780a5d071f14c299dc3972964a12cb57491182499b49824bb5e21ed7f",
@@ -328,6 +353,7 @@
       },
       {
         "path": "system/etc/sysconfig/preinstalled-packages-com.samsung.android.hwresourceshare.xml",
+        "feature": "camera_share",
         "type": "xml",
         "size": 436,
         "sha256": "11cff3228125df48fa4f8f5d99e0f8175899400404261da7cd301bdc97bff6cf",

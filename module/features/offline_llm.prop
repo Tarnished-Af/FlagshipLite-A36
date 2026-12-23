@@ -1,0 +1,5 @@
+order=90
+title=Offline language model
+description=Flags that let apps use the on-device model.
+risk=medium
+note=Needs the separate 3.1 GB OfflineLanguageModel app. Turning this off does not uninstall it.

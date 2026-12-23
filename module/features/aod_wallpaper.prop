@@ -1,0 +1,5 @@
+order=20
+title=AOD wallpaper and clock transition
+description=Full-screen wallpaper on the Always On Display, with the clock transition.
+risk=medium
+note=The wallpaper does not pixel-shift on the A36. Tap to show or a schedule is kinder to the screen than always on.

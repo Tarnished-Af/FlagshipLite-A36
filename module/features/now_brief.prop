@@ -1,0 +1,7 @@
+order=60
+title=Now Brief
+description=Now Brief, Now Nudge and the Smart Suggestions app behind them.
+risk=high
+recommends=galaxy_ai_core
+umount=com.samsung.android.smartsuggestions
+note=Use the module's Action button before a cold reboot. Turning this off also disables Smart Suggestions, as it is on stock.

@@ -16,9 +16,9 @@ abort_on_signal() {
 show_intro() {
   echo "== FlagshipLite A36: planned cold reboot =="
   echo
-  echo "Smart Suggestions will be turned off for user 0 and the phone will"
-  echo "then restart. After the next boot, run DFRoot and a soft reboot;"
-  echo "boot-completed.sh turns the app back on."
+  echo "If Now Brief is on, Smart Suggestions is turned off for user 0 first."
+  echo "The phone then restarts. After the next boot, run DFRoot and a soft"
+  echo "reboot; boot-completed.sh turns the app back on."
   echo
   echo "Press VOLUME DOWN to reboot now."
   echo "Press VOLUME UP, or wait 15 s, to cancel."
@@ -72,6 +72,14 @@ trap - INT TERM
 if [ "$PRESSED" != "down" ]; then
   echo "Cancelled."
   exit 0
+fi
+
+if ! sh "$HERE/bin/a36ff" enabled now_brief; then
+  echo "Now Brief is off, so there is nothing to turn off first."
+  sync
+  echo "Restarting now."
+  svc power reboot || reboot
+  exit
 fi
 
 echo "Turning off $TARGET_APP ..."

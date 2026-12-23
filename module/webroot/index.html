@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FlagshipLite A36</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f3f4f6; --card: #fff; --text: #15181d; --dim: #5a626e; --line: #e2e5ea;
+    --on: #1259c3; --off: #8b929d; --warn-bg: #fff0d4; --warn: #6b4300; --bad: #b3261e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0c0e11; --card: #181b20; --text: #eceef1; --dim: #a3abb7; --line: #2a2f37;
+      --on: #7fb0ff; --off: #6f7783; --warn-bg: #3a2b0d; --warn: #ffd78a; --bad: #ffb4ab;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.45 system-ui, sans-serif;
+    padding: max(28px, env(safe-area-inset-top)) 16px 120px;
+  }
+  main { max-width: 640px; margin: 0 auto; }
+  h1 { font-size: 26px; line-height: 1.2; margin: 0 4px 4px; }
+  h2 { font-size: 17px; margin: 28px 4px 8px; }
+  p { margin: 0; }
+  .sub { color: var(--dim); margin: 0 4px 20px; }
+  .banner { background: var(--warn-bg); color: var(--warn); border-radius: 16px; padding: 14px 16px; margin-bottom: 16px; }
+  .card { background: var(--card); border-radius: 20px; overflow: hidden; }
+  .row { display: flex; gap: 16px; align-items: flex-start; padding: 16px; cursor: pointer; }
+  .row + .row { border-top: 1px solid var(--line); }
+  .words { flex: 1; min-width: 0; }
+  .name { font-weight: 600; }
+  .dim { color: var(--dim); font-size: 14px; }
+  .note { font-size: 14px; margin-top: 6px; }
+  .risk { color: var(--bad); }
+  input[type=checkbox] {
+    appearance: none; flex: none; width: 50px; height: 30px; margin: 0; border-radius: 15px;
+    background: var(--off); position: relative; cursor: pointer; transition: background .15s;
+  }
+  input[type=checkbox]::after {
+    content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px;
+    border-radius: 50%; background: var(--card); transition: transform .15s;
+  }
+  input:checked { background: var(--on); }
+  input:checked::after { transform: translateX(20px); }
+  :focus-visible { outline: 3px solid var(--on); outline-offset: 2px; }
+  ul { margin: 0; padding: 14px 16px 14px 34px; font: 12px/1.9 ui-monospace, monospace; overflow-wrap: anywhere; }
+  .bar {
+    position: fixed; inset: auto 0 0; background: var(--card); border-top: 1px solid var(--line);
+    padding: 12px 16px max(16px, env(safe-area-inset-bottom));
+  }
+  .bar div { max-width: 640px; margin: 0 auto; display: flex; gap: 12px; align-items: center; }
+  .bar p { flex: 1; font-size: 14px; }
+  button {
+    font: inherit; font-weight: 600; min-height: 48px; padding: 0 22px; border-radius: 24px;
+    border: 0; background: var(--on); color: var(--card);
+  }
+  button.plain { background: none; color: var(--on); padding: 0 12px; }
+  button:disabled, input:disabled { opacity: .5; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0 0; font: inherit; font-size: 14px; }
+  [hidden] { display: none !important; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>FlagshipLite A36</h1>
+  <p class="sub" id="version">Loading…</p>
+  <div class="banner" id="banner" role="status" hidden></div>
+  <div class="card" id="list"></div>
+  <section id="umount" hidden>
+    <h2>Apps that need Umount modules off</h2>
+    <p class="sub">Set this for each app under Superuser in KernelSU Manager. Keep the global setting on.</p>
+    <div class="card"><ul id="apps"></ul></div>
+  </section>
+</main>
+<div class="bar" id="bar" hidden><div>
+  <p id="count"></p>
+  <button class="plain" id="undo">Undo</button>
+  <button id="apply">Apply</button>
+</div></div>
+<script>
+const TOOL = 'sh /data/adb/modules/a36_flagship_clean/bin/a36ff ';
+const $ = id => document.getElementById(id);
+let state = null, wanted = {}, calls = 0;
+
+function run(args) {
+  return new Promise((resolve, reject) => {
+    if (typeof ksu === 'undefined') return reject(new Error('Open this screen from KernelSU Manager.'));
+    const name = 'a36ff_cb_' + (++calls);
+    window[name] = (code, out, err) => {
+      delete window[name];
+      code === 0 ? resolve(out) : reject(new Error((err || out || 'a36ff failed').trim()));
+    };
+    ksu.exec(TOOL + args, '{}', name);
+  });
+}
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text) e.textContent = text;
+  return e;
+}
+
+function banner(text, detail) {
+  $('banner').hidden = !text;
+  $('banner').textContent = text || '';
+  if (detail) $('banner').append(el('pre', '', detail));
+}
+
+const changes = () => state.features.filter(f => wanted[f.id] !== f.on);
+
+function showBar() {
+  const n = changes().length;
+  $('bar').hidden = n === 0;
+  $('count').textContent = n === 1 ? '1 change' : n + ' changes';
+}
+
+function draw() {
+  $('version').textContent = 'Version ' + state.version;
+  $('list').replaceChildren(...state.features.map(f => {
+    const row = el('label', 'row'), words = el('div', 'words'), box = el('input');
+    words.append(el('div', 'name', f.title), el('div', 'dim', f.description));
+    if (f.risk === 'high') words.append(el('div', 'note risk', 'Higher risk: test this one on its own.'));
+    if (f.note) words.append(el('div', 'note', f.note));
+    if (f.on !== f.running) words.append(el('div', 'note', 'Turns ' + (f.on ? 'on' : 'off') + ' after a soft reboot.'));
+    box.type = 'checkbox';
+    box.setAttribute('role', 'switch');
+    box.setAttribute('aria-label', f.title);
+    box.checked = wanted[f.id];
+    box.onchange = () => { wanted[f.id] = box.checked; showBar(); };
+    row.append(words, box);
+    return row;
+  }));
+  const apps = state.features.filter(f => f.on).flatMap(f => f.umount.split(' ').filter(Boolean));
+  $('umount').hidden = apps.length === 0;
+  $('apps').replaceChildren(...apps.map(a => el('li', '', a)));
+  showBar();
+}
+
+async function load() {
+  state = JSON.parse(await run('json'));
+  wanted = Object.fromEntries(state.features.map(f => [f.id, f.on]));
+  draw();
+}
+
+const NEEDS_REBOOT = 'Soft reboot from KernelSU Manager to finish your changes.';
+
+function busy(on) {
+  $('apply').disabled = $('undo').disabled = on;
+  document.querySelectorAll('input').forEach(i => { i.disabled = on; });
+}
+
+$('undo').onclick = () => { state.features.forEach(f => { wanted[f.id] = f.on; }); draw(); };
+$('apply').onclick = async () => {
+  busy(true);
+  $('count').textContent = 'Applying, up to 20 seconds…';
+  try {
+    const out = await run('apply ' + changes().map(f => f.id + '=' + (wanted[f.id] ? 'on' : 'off')).join(' '));
+    await load();
+    const notes = out.split('\n').filter(l => l.startsWith('Note: ')).map(l => l.slice(6)).join('\n');
+    banner(state.reboot ? NEEDS_REBOOT : 'Your choices match what is running.', notes);
+    scrollTo({ top: 0 });
+  } catch (e) {
+    banner('Nothing was changed.', e.message);
+    scrollTo({ top: 0 });
+    showBar();
+  }
+  busy(false);
+};
+
+load().then(() => banner(state.reboot ? NEEDS_REBOOT : '')).catch(e => {
+  $('version').textContent = '';
+  banner('Could not read the module.', e.message);
+});
+</script>
+</body>
+</html>

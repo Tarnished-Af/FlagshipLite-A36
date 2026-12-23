@@ -1,0 +1,7 @@
+order=80
+title=Interpreter
+description=Text translation between two people. Live audio does not work on the A36.
+risk=medium
+recommends=offline_llm
+umount=com.samsung.android.app.interpreter
+note=While this is off, Android may remove the Interpreter app's data.

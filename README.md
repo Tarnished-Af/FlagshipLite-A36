@@ -4,7 +4,7 @@ Author: **Tarnished-Af**
 
 Inspired by [enderbk0/a36toflagship](https://github.com/enderbk0/a36toflagship) (v1.0.7) and [ducthoe/A56-To-Flagship](https://github.com/ducthoe/A56-To-Flagship)
 
-A KernelSU module for the Samsung Galaxy A36 5G (`SM-A366E`, `A366EXXUCDZIF`, One UI 9 / Android 17) that enables Galaxy AI features (Photo Assist, Now Brief, Interpreter text translation, natural-language Gallery search), live blur, HighEnd launcher animations and AOD fullscreen. Version 1.11.2. Tested items are listed in [`docs/phone-tests.md`](docs/phone-tests.md).
+A KernelSU module for the Samsung Galaxy A36 5G (`SM-A366E`, `A366EXXUCDZIF`, One UI 9 / Android 17) that enables Galaxy AI features (Photo Assist, Now Brief, Interpreter text translation, natural-language Gallery search), live blur, HighEnd launcher animations and AOD fullscreen. Each feature has its own on/off switch (see [Turning Features On and Off](#turning-features-on-and-off)). Version 2.0.0-dev: the switches have **not been tested on a phone yet**; the last phone-tested release is 1.11.3. Tested items are listed in [`docs/phone-tests.md`](docs/phone-tests.md).
 
 > **No Samsung files are included in this repository.**
 > This repository contains only the module scripts (`module/`), `build.sh`, `tests/`, documentation (`docs/`), `patch/floating_feature.patch.tsv`, and `manifest.json` describing the required external Samsung APKs and hash-verified donor firmware files.
@@ -92,7 +92,7 @@ Whether Interpreter text translation works without `OfflineLanguageModel` has **
 
 ## Building the Module Zip
 
-Developed and tested on Linux; requires POSIX `sh`, `python3`, `aapt2` (or `aapt`), and `apksigner` (or `openssl`). Options: `--apks <dir> --donor-dir <dir> --out <dir> [--force]`. The zip is written to `--out` as `FlagshipLite-A36-<version>.zip` (with the separate `OfflineLanguageModel` APK and `SHA256SUMS` next to it) (`FlagshipLite-A36-1.11.2.zip` for this release).
+Developed and tested on Linux; requires POSIX `sh`, `python3`, `aapt2` (or `aapt`), and `apksigner` (or `openssl`). Options: `--apks <dir> --donor-dir <dir> --out <dir> [--force]`. The zip is written to `--out` as `FlagshipLite-A36-<version>.zip` (with the separate `OfflineLanguageModel` APK and `SHA256SUMS` next to it) (`FlagshipLite-A36-2.0.0-dev.zip` for this version).
 
 ```sh
 ./build.sh --apks /path/to/apks --donor-dir /path/to/donor --out /path/to/output
@@ -118,6 +118,19 @@ Developed and tested on Linux; requires POSIX `sh`, `python3`, `aapt2` (or `aapt
 
 - A cold reboot always returns the device to stock `/system` (clearing `DFRoot` and KernelSU mounts).
 - The module can be disabled or removed in **KernelSU Manager > Modules** if an issue occurs.
+
+## Turning Features On and Off
+
+Everything is on after a fresh flash, which matches 1.11.3. To change that, open the module's screen in **KernelSU Manager > Modules**, or use a root shell:
+
+```sh
+F=/data/adb/modules/a36_flagship_clean/bin/a36ff
+su -c "$F list"
+su -c "$F off live_blur"
+su -c "$F check"      # after the soft reboot: does the phone match your choices?
+```
+
+Changes take effect after a **soft reboot**, which you start yourself. Choices are kept in `/data/adb/a36flagship/features.conf` and survive flashing a new version. See [`docs/toggles.md`](docs/toggles.md) for what each feature contains and what turning it off does to app data.
 
 ## KernelSU Umount-OFF Package List
 
