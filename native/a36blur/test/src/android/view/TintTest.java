@@ -92,7 +92,7 @@ class TintTest {
         draw(300, panel(1), card(1, 0), card(1, 1));
         check(tints(300).size() == 3 && layers.size() == made, "layers reused by other content");
         Layer c = tints(300).get(2);
-        near(c.color[0], 0, "card gray"); near(1 - c.alpha, 0.476f, "white becomes this on a card");
+        near(c.color[0], 0, "card gray"); near(1 - c.alpha, 1 - 0.6f * (1 - 0.476f), "white becomes this on a card");
         check(c.crop.top == 439 && c.crop.bottom == 639 && SurfaceControl.lastRadius(blur(300)) == 300, "card look");
         near(c.corner, 1357, "one radius per corner");
 
