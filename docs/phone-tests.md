@@ -40,6 +40,7 @@
 - **Look:** same as with the three S25 Ultra libraries. `debug.a36blur.scale` visibly changes the strength.
 - **Still wrong:** too strong in places, and wrong colors on the PIN pad (see [Known Issues](known-issues.md)).
 - **2.0.0-dev2, 2.0.0-dev3:** installed and running. The gray layer of dev3 makes large blurs flatter, but too dark behind the PIN pad; with `debug.a36blur.tint 0` that background looks right. PIN buttons still show stray colors.
+- **2.0.0-dev4:** PIN pad matches the stock look with the default settings. White notification text is unreadable over a bright video.
 - **2.0.0-dev:** flash over 1.11.2, and turning Animations, Live blur and Now Brief off, passed.
 
 ## Summary

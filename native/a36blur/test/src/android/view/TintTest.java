@@ -1,89 +1,118 @@
 package android.view;
 
 import android.graphics.Rect;
+import java.util.ArrayList;
+import java.util.List;
 
-/** Stand-ins for the phone's surface functions; keeps the state of every tint layer. */
+/** Checks the layers behind a window; SurfaceControl's stand-ins keep their state here. */
 class TintTest {
     static class Layer { long parent; int z; float alpha = 1, corner; float[] color; Rect crop; }
-    static final java.util.Map<Long, Layer> layers = new java.util.HashMap<>();
+    static final java.util.Map<Long, Layer> layers = new java.util.TreeMap<>();
+    static long next = 5000;
 
     static class Region extends SemBlurRegionData {
-        final Rect rect; final float alpha;
-        Region(float alpha, int w, int h) { super(false); this.alpha = alpha; rect = new Rect(0, 0, w, h); }
+        final Rect rect;
+        final float alpha;
+        final int radius;
+        final int[] curve;
+        float bgMax = -1;
+        Region(int radius, float alpha, int x, int y, int w, int h, int... curve) {
+            super(false);
+            this.radius = radius; this.alpha = alpha; this.curve = curve;
+            rect = new Rect(x, y, x + w, y + h);
+        }
+        int getBlurRadius() { return radius; }
         Rect getRect() { return rect; }
         float getAlpha() { return alpha; }
         SemBlurInfo.ColorCurve getColorCurve() {
             SemBlurInfo.ColorCurve c = new SemBlurInfo.ColorCurve();
-            c.mMinX = 15; c.mMinY = 14; c.mMaxX = 255; c.mMaxY = 129;
+            c.mMinX = curve[0]; c.mMinY = curve[1]; c.mMaxX = curve[2]; c.mMaxY = curve[3]; c.mCurveBias = curve[4];
             return c;
         }
+        SemBlurInfo.BGColorAdjustment getBGColorAdjustment() {
+            if (bgMax < 0) return null;
+            SemBlurInfo.BGColorAdjustment b = new SemBlurInfo.BGColorAdjustment();
+            b.mAmount = 0.1f; b.mMinLevel = 0.18f; b.mMaxLevel = bgMax;
+            return b;
+        }
     }
+    /** The looks One UI asked for on the phone. */
+    static Region panel(float a) { return new Region(400, a, 0, 0, 1080, 2340, 15, 14, 255, 129, 10); }
+    static Region key(float a, int i) { return new Region(128, a, 60 * i, 900, 200, 200, 15, 50, 230, 180, 50); }
+    static Region card(float a, int i) { return new Region(300, a, 55, 213 + 226 * i, 970, 200, 5, 22, 250, 142, -23); }
+
     static void check(boolean ok, String what) { if (!ok) throw new AssertionError(what); }
+    static void near(float a, float b, String what) { check(Math.abs(a - b) < 0.005f, what + ": " + a + " instead of " + b); }
     static void draw(long window, SemBlurRegionData... r) { SurfaceControl.nativeSetBlurRegionsEx(1, window, r); }
 
+    static long blur(long window) {
+        for (java.util.Map.Entry<Long, Layer> e : layers.entrySet())
+            if (e.getValue().parent == window && e.getValue().z == -1000) return e.getKey();
+        return 0;
+    }
+    /** Visible tints of a window, lowest first. */
+    static List<Layer> tints(long window) {
+        List<Layer> l = new ArrayList<>();
+        for (Layer x : layers.values()) if (x.parent == window && x.z != -1000 && x.alpha > 0) l.add(x);
+        l.sort((a, b) -> a.z - b.z);
+        for (int i = 0; i < l.size(); i++) check(l.get(i).z > -1000 && l.get(i).z < 0, "tint between blur and window");
+        return l;
+    }
+
     static void run() {
-        layers.clear();
-        draw(100, new Region(1, 300, 300));
-        check(layers.isEmpty(), "small regions get no tint");
-        draw(100, new Region(0.5f, 1080, 2340), new Region(1, 200, 200));
-        check(layers.size() == 1, "one tint");
-        Layer l = layers.values().iterator().next();
-        check(l.parent == 100 && l.z == -1000 && l.crop.right == 1080 && l.corner == 1, "tint placement");
-        check(Math.abs(l.color[0] - 71.5f / 255) < 0.001f && Math.abs(l.alpha - 0.5f * (1 - 115f / 240)) < 0.001f, "tint look");
+        int before = layers.size();
+        draw(90);
+        check(layers.size() == before, "a window without blur gets no layers");
+
+        draw(100, panel(0.5f));
+        check(SurfaceControl.blurCount(blur(100)) == 1 && SurfaceControl.blurCount(100) == 0, "blur is behind the window");
+        Layer l = tints(100).get(0);
+        near(l.color[0], 0.28f, "panel gray"); near(l.alpha, 0.26f, "panel alpha");
+        check(l.crop.right == 1080 && l.color[0] == l.color[2], "panel tint covers it");
         draw(100);
-        check(l.alpha == 0, "tint hidden with the blur");
-        draw(100, new Region(1, 1080, 2340));
-        check(layers.size() == 1 && l.alpha > 0.5f, "tint reused");
-        for (int i = 0; i < 40; i++) draw(200 + i, new Region(1, 1080, 2340));
+        check(tints(100).isEmpty() && SurfaceControl.blurCount(blur(100)) == 0, "all hidden with the blur");
+
+        SemBlurRegionData[] pad = new SemBlurRegionData[14];
+        pad[0] = panel(1);
+        for (int i = 1; i < 14; i++) pad[i] = key(0.5f, i);
+        draw(300, pad);
+        check(tints(300).size() == 13, "PIN pad: 13 buttons, background without tint");
+        for (Layer k : tints(300)) { near(k.alpha, 0.1f, "button alpha"); check(k.color[0] == 1 && k.crop.top == 900, "button look"); }
+        check(SurfaceControl.lastRadius(blur(300)) == 400, "buttons blurred like the background");
+
+        int made = layers.size();
+        draw(300, panel(1), card(1, 0), card(1, 1));
+        check(tints(300).size() == 3 && layers.size() == made, "layers reused by other content");
+        Layer c = tints(300).get(2);
+        near(c.color[0], 0, "card gray"); near(1 - c.alpha, 0.476f, "white becomes this on a card");
+        check(c.crop.top == 439 && c.crop.bottom == 639 && SurfaceControl.lastRadius(blur(300)) == 300, "card look");
+        near(c.corner, 1357, "one radius per corner");
+
+        Region shade = new Region(250, 1, 0, 0, 1080, 2340, 0, 0, 255, 255, 0);
+        shade.bgMax = 0.75f;
+        draw(300, shade, card(1, 0));
+        near(tints(300).get(0).alpha, 0.25f, "shade alpha"); near(tints(300).get(0).color[0], 0, "shade gray");
+        check(tints(300).size() == 2, "shade and card");
+
+        SemBlurRegionData[] many = new SemBlurRegionData[60];
+        for (int i = 0; i < 60; i++) many[i] = card(1, i);
+        draw(300, many);
+        check(tints(300).size() == 32 && SurfaceControl.blurCount(blur(300)) == 60, "tint limit");
+        draw(300, key(1, 0));
+        check(tints(300).size() == 1 && tints(300).get(0).color[0] < 1, "a button alone is no PIN pad");
+
+        for (int i = 0; i < 40; i++) draw(2000 + i, panel(1), card(1, 0));
         int kept = 0;
         for (Layer x : layers.values()) if (x.parent != 0) kept++;
-        check(kept == 16, "old windows let go of their tint: " + kept);
-        check(SurfaceControl.released() == layers.size() - kept, "removed tints are freed");
-        draw(101, new Region(1, 1080, 2340), new Region(1, 1080, 2340), new Region(1, 1080, 2340), new Region(1, 1080, 2340));
-        keypad();
+        check(kept == 16 * 3, "old windows let go of their layers: " + kept);
+        check(SurfaceControl.released() == layers.size() - kept, "removed layers are freed");
         System.out.println("tint ok");
     }
 
-    /** A PIN pad button: small, weaker blur, and a curve that lifts dark colors. */
-    static class Key extends Region {
-        Key(float alpha, int x) { super(alpha, 0, 0); rect.left = x; rect.right = x + 200; rect.top = 900; rect.bottom = 1100; }
-        int getBlurRadius() { return 128; }
-        SemBlurInfo.ColorCurve getColorCurve() {
-            SemBlurInfo.ColorCurve c = new SemBlurInfo.ColorCurve();
-            c.mMinX = 15; c.mMinY = 50; c.mMaxX = 230; c.mMaxY = 180;
-            return c;
-        }
-    }
-    static int visible(int z) {
-        int n = 0;
-        for (Layer l : layers.values()) if (l.parent == 300 && l.z == z && l.alpha > 0) n++;
-        return n;
-    }
-    static void keypad() {
-        Region background = new Region(1, 1080, 2340);
-        draw(300, background);
-        check(visible(-1000) == 1 && visible(1000) == 0, "background alone is tinted");
-        SemBlurRegionData[] pad = new SemBlurRegionData[14];
-        pad[0] = background;
-        for (int i = 1; i < 14; i++) pad[i] = new Key(0.5f, 10 * i);
-        draw(300, pad);
-        check(visible(-1000) == 0 && visible(1000) == 13, "PIN pad: light buttons, no dark background");
-        for (Layer l : layers.values())
-            if (l.z == 1000) check(Math.abs(l.alpha - 0.1f) < 0.001f && l.color[0] == 1 && l.crop.top == 900, "button look");
-        int made = layers.size();
-        draw(300, pad);
-        check(layers.size() == made, "layers reused");
-        SemBlurRegionData[] many = new SemBlurRegionData[30];
-        many[0] = background;
-        for (int i = 1; i < 30; i++) many[i] = new Key(1, 10 * i);
-        draw(300, many);
-        check(visible(1000) == 16, "button limit");
-        draw(300, background, new Region(1, 300, 300));
-        check(visible(-1000) == 1 && visible(1000) == 0, "PIN pad closed");
-        draw(300);
-        check(visible(-1000) == 0 && visible(1000) == 0, "all hidden");
-        draw(300, new Key(1, 0));
-        check(visible(1000) == 0, "no background, no keypad");
-        System.out.println("keypad ok");
+    /** With debug.a36blur.behind 0. */
+    static void runOnWindow() {
+        draw(100, panel(1), card(1, 0));
+        check(layers.isEmpty() && SurfaceControl.blurCount(100) == 2, "blur on the window, no layers");
+        System.out.println("window ok");
     }
 }

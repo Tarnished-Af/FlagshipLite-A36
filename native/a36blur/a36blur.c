@@ -110,34 +110,39 @@ static void read_floats(JNIEnv *env, jobject region, jmethodID getter, const jfi
 
 /*
  * Tint. One UI sends a color curve with each region, but this phone's
- * surfaceflinger draws only the blur. A flat gray layer placed under the
- * window, and so inside the blurred picture, gets close to what the curve
- * does: it narrows the brightness range and mutes the colors.
+ * surfaceflinger draws only the blur. So the blur goes on a layer of its own
+ * behind the window, and flat gray layers between that and the window get
+ * close to what the curves do: they narrow the brightness range and mute the
+ * colors, without touching the text.
  */
-#define MAX_TINTS 3
-#define MAX_KEYS 16
+#define MAX_TINTS 32
+#define MAX_WINDOWS 16
 #define KEYS_WHITE 20        /* percent; measured on a photo of a stock PIN pad */
-#define TINT_MIN_SIDE 600    /* the edges would show on smaller regions */
-#define TINT_LAYER (-1000)
-#define KEYS_LAYER 1000
+#define WIDE_SIDE 600
+#define BLUR_LAYER (-1000)   /* the tints follow it, up to the window at 0 */
 #define FX_SURFACE_EFFECT 0x00020000
 #define FORMAT_TRANSLUCENT (-3)
 
 static struct window {
     int layer_id;            /* 0: free */
     unsigned last_used;
-    int tints_shown, keys_shown;
-    jlong tint[MAX_TINTS];   /* under the window */
-    jlong key[MAX_KEYS];     /* over the window */
-} windows[16];
+    int shown;               /* tints in use */
+    int blur_on_window;
+    jlong blur;
+    jlong tint[MAX_TINTS];
+} windows[MAX_WINDOWS];
 static unsigned clock_ticks;
 static long windows_lock[8];  /* zero is an unlocked pthread mutex */
-static int tint_ready, logged_tint, logged_keys;
+static int layers_ready, logged_keys, logged_behind;
 static void (*release_surface)(void *);
-static jmethodID s_create, s_layer_id, s_set_layer, s_set_alpha, s_set_color, s_set_crop, s_set_corner, s_reparent;
+static jmethodID s_create, s_layer_id, s_set_layer, s_set_alpha, s_set_color, s_set_crop, s_set_corner, s_set_corners, s_reparent;
+
+struct tint { float gray, alpha; };
+
+static float clamp(float v, float low, float high) { return v < low ? low : v > high ? high : v; }
 
 static int wide(const struct blur_region *b) {
-    return b->rect[2] - b->rect[0] >= TINT_MIN_SIDE && b->rect[3] - b->rect[1] >= TINT_MIN_SIDE;
+    return b->rect[2] - b->rect[0] >= WIDE_SIDE && b->rect[3] - b->rect[1] >= WIDE_SIDE;
 }
 
 /*
@@ -148,114 +153,153 @@ static int is_key(const struct blur_region *r, int i) {
     return i > 0 && wide(&r[0]) && !wide(&r[i]) && r[i].curve[1] - r[i].curve[0] > 25.0f;
 }
 
-static void let_go(JNIEnv *env, jclass sc_class, jlong tx, jlong *layers, int n) {
-    for (int i = 0; i < n; i++) {
-        if (!layers[i]) continue;
-        /* The transaction keeps its own reference until it is applied. */
-        (*env)->CallStaticVoidMethod(env, sc_class, s_reparent, tx, layers[i], (jlong)0);
-        release_surface((void *)(uintptr_t)layers[i]);
-        layers[i] = 0;
-    }
+/* Backgrounds: matched to a screenshot of the stock quick panel. */
+static struct tint background_tint(const struct blur_region *b) {
+    float range_in = b->curve[2] - b->curve[0], range_out = b->curve[3] - b->curve[1];
+    struct tint t = { (b->curve[1] + b->curve[3]) / 510.0f, range_in > 0.0f ? 1.0f - range_out / range_in : 0.0f };
+    /* The shade sends no curve but a highest brightness. */
+    if (t.alpha <= 0.0f && b->bg[0] > 0.0f) t = (struct tint){ 0.0f, 1.0f - b->bg[2] };
+    return t;
 }
 
-/* Finds the entry of a window, or takes over the one unused for longest. */
-static struct window *find_window(JNIEnv *env, jclass sc_class, jlong tx, int layer_id) {
+/* Cards: the straight line through the curve, shifted by its bias. */
+static struct tint card_tint(const struct blur_region *b) {
+    float range_in = b->curve[2] - b->curve[0];
+    if (range_in <= 0.0f) return (struct tint){ 0.0f, 0.0f };
+    float slope = (b->curve[3] - b->curve[1]) / range_in;
+    float black = b->curve[1] - b->curve[0] * slope + b->curve[4];
+    float white = clamp((black + 255.0f * slope) / 255.0f, 0.0f, 1.0f);
+    black = clamp(black / 255.0f, 0.0f, 1.0f);
+    float alpha = 1.0f - (white - black);
+    return (struct tint){ alpha > 0.0f ? clamp(black / alpha, 0.0f, 1.0f) : 0.0f, alpha };
+}
+
+static void let_go(JNIEnv *env, jclass sc_class, jlong tx, jlong *layer) {
+    if (!*layer) return;
+    /* The transaction keeps its own reference until it is applied. */
+    (*env)->CallStaticVoidMethod(env, sc_class, s_reparent, tx, *layer, (jlong)0);
+    release_surface((void *)(uintptr_t)*layer);
+    *layer = 0;
+}
+
+/* Finds the entry of a window. If there is none, takes over the one unused for longest. */
+static struct window *find_window(JNIEnv *env, jclass sc_class, jlong tx, int layer_id, int create) {
     struct window *w = &windows[0];
-    for (int i = 0; i < 16; i++) {
+    for (int i = 0; i < MAX_WINDOWS; i++) {
         if (windows[i].layer_id == layer_id) { w = &windows[i]; break; }
         if (windows[i].last_used < w->last_used) w = &windows[i];
     }
-    w->last_used = ++clock_ticks;
     if (w->layer_id != layer_id) {
-        let_go(env, sc_class, tx, w->tint, MAX_TINTS);
-        let_go(env, sc_class, tx, w->key, MAX_KEYS);
+        if (!create) return NULL;
+        let_go(env, sc_class, tx, &w->blur);
+        for (int i = 0; i < MAX_TINTS; i++) let_go(env, sc_class, tx, &w->tint[i]);
         w->layer_id = layer_id;
-        w->tints_shown = w->keys_shown = 0;
+        w->shown = 0;
+        w->blur_on_window = 1;  /* not known, so clear it */
     }
+    w->last_used = ++clock_ticks;
     return w;
 }
 
-/* Covers the region with a flat gray. */
-static void show_layer(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, jlong *layer, int z, const struct blur_region *b, float gray, float alpha) {
-    if (!*layer) {
-        jstring name = (*env)->NewStringUTF(env, "a36blur tint");
+/* Creates a layer behind the window unless it exists. */
+static int have_layer(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, jlong *layer, int z) {
+    if (*layer) return 1;
+    jstring name = (*env)->NewStringUTF(env, "a36blur");
+    if (name) {
         *layer = (*env)->CallStaticLongMethod(env, sc_class, s_create, NULL, name, 0, 0, FORMAT_TRANSLUCENT, FX_SURFACE_EFFECT, sc, NULL);
-        if (name) (*env)->DeleteLocalRef(env, name);
-        if ((*env)->ExceptionCheck(env) || !*layer) {
-            (*env)->ExceptionClear(env);
-            *layer = 0;
-            tint_ready = 0;
-            LOGE("cannot create the tint layer; tint is off");
-            return;
-        }
-        (*env)->CallStaticVoidMethod(env, sc_class, s_set_layer, tx, *layer, z);
+        (*env)->DeleteLocalRef(env, name);
     }
+    if ((*env)->ExceptionCheck(env) || !*layer) {
+        (*env)->ExceptionClear(env);
+        *layer = 0;
+        layers_ready = 0;
+        LOGE("cannot create a layer; tint is off");
+        return 0;
+    }
+    (*env)->CallStaticVoidMethod(env, sc_class, s_set_layer, tx, *layer, z);
+    return 1;
+}
+
+static void show_tint(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct window *w, const struct blur_region *b, struct tint t) {
+    if (t.alpha <= 0.01f || w->shown == MAX_TINTS) return;
+    jlong *layer = &w->tint[w->shown];
+    if (!have_layer(env, sc_class, tx, sc, layer, BLUR_LAYER + 1 + w->shown)) return;
     jfloatArray color = (*env)->NewFloatArray(env, 3);
     if (!color) return;
-    float rgb[3] = {gray, gray, gray};
+    float rgb[3] = {t.gray, t.gray, t.gray};
     (*env)->SetFloatArrayRegion(env, color, 0, 3, rgb);
     (*env)->CallStaticVoidMethod(env, sc_class, s_set_color, tx, *layer, color);
     (*env)->DeleteLocalRef(env, color);
-    (*env)->CallStaticVoidMethod(env, sc_class, s_set_alpha, tx, *layer, (jdouble)(alpha * b->alpha));
+    (*env)->CallStaticVoidMethod(env, sc_class, s_set_alpha, tx, *layer, (jdouble)(clamp(t.alpha, 0.0f, 0.9f) * b->alpha));
     (*env)->CallStaticVoidMethod(env, sc_class, s_set_crop, tx, *layer, b->rect[0], b->rect[1], b->rect[2], b->rect[3]);
-    (*env)->CallStaticVoidMethod(env, sc_class, s_set_corner, tx, *layer, (jdouble)b->corners[0]);
+    /* Two radii per corner, clockwise. Cards in a group are rounded only at the top or bottom. */
+    const float *c = b->corners;
+    if (c[0] == c[2] && c[0] == c[4] && c[0] == c[6])
+        (*env)->CallStaticVoidMethod(env, sc_class, s_set_corner, tx, *layer, (jdouble)c[0]);
+    else
+        (*env)->CallStaticVoidMethod(env, sc_class, s_set_corners, tx, *layer, (jdouble)c[0], (jdouble)c[2], (jdouble)c[4], (jdouble)c[6]);
+    w->shown++;
 }
 
-static void show_tint(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, jlong *layer, const struct blur_region *b, float strength) {
-    float range_in = b->curve[2] - b->curve[0], range_out = b->curve[3] - b->curve[1];
-    float alpha = range_in > 0.0f ? (1.0f - range_out / range_in) * strength : 0.0f;
-    if (alpha < 0.0f) alpha = 0.0f;
-    if (alpha > 0.9f) alpha = 0.9f;
-    float gray = (b->curve[1] + b->curve[3]) / 510.0f;
-    if (!logged_tint) { logged_tint = 1; LOGI("tint: gray=%.2f alpha=%.2f", (double)gray, (double)alpha); }
-    show_layer(env, sc_class, tx, sc, layer, TINT_LAYER, b, gray, alpha);
+static void apply(jlong tx, jlong surface, struct blur_region *r, int count) {
+    void *s = (void *)(uintptr_t)surface;
+    struct vec v = { r, r + count, r + count };
+    set_blur_regions((void *)(uintptr_t)tx, &s, &v);
 }
 
-static void hide(JNIEnv *env, jclass sc_class, jlong tx, const jlong *layers, int from, int to) {
-    for (int i = from; i < to; i++)
-        if (layers[i]) (*env)->CallStaticVoidMethod(env, sc_class, s_set_alpha, tx, layers[i], (jdouble)0);
-}
+/* Draws the regions with their tints. Returns 0 if the window itself has to carry the blur. */
+static int draw_behind(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct blur_region *r, int count) {
+    float backgrounds = (float)setting("debug.a36blur.tint", 100) / 100.0f;
+    float cards = (float)setting("debug.a36blur.cards", 100) / 100.0f;
+    float white = (float)setting("debug.a36blur.keys", KEYS_WHITE) / 100.0f;
+    int behind = setting("debug.a36blur.behind", 1);
 
-static void update_tints(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct blur_region *r, int count) {
-    int strength = setting("debug.a36blur.tint", 100);
-    int white = setting("debug.a36blur.keys", KEYS_WHITE);
-    if (white > 100) white = 100;
-    if (!tint_ready) return;
     int id = (*env)->CallStaticIntMethod(env, sc_class, s_layer_id, sc);
-    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); return; }
-    if (id <= 0 || (*env)->PushLocalFrame(env, 16)) return;
-
-    int keypad = 0;
-    for (int i = 1; i < count && !keypad; i++) keypad = is_key(r, i);
-    if (keypad && !logged_keys) { logged_keys = 1; LOGI("PIN pad: %d regions, white=%d%%", count, white); }
+    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); return 0; }
+    if (id <= 0 || (*env)->PushLocalFrame(env, 16)) return 0;
 
     pthread_mutex_lock(windows_lock);
-    struct window *w = NULL;
-    int tints = 0, keys = 0;
-    for (int i = 0; i < count && tint_ready; i++) {
-        if (keypad && is_key(r, i)) {
-            /* Same blur as the background, so the button has its color, then
-             * lightened. This lies over the digits, which are white already. */
-            r[i].radius = r[0].radius;
-            if (white <= 0 || keys == MAX_KEYS) continue;
-            if (!w) w = find_window(env, sc_class, tx, id);
-            show_layer(env, sc_class, tx, sc, &w->key[keys++], KEYS_LAYER, &r[i], 1.0f, (float)white / 100.0f);
-        } else if (wide(&r[i]) && !keypad && strength > 0 && tints < MAX_TINTS) {
-            if (!w) w = find_window(env, sc_class, tx, id);
-            show_tint(env, sc_class, tx, sc, &w->tint[tints++], &r[i], (float)strength / 100.0f);
-        }
-    }
-    for (int i = 0; !w && i < 16; i++)
-        if (windows[i].layer_id == id) w = &windows[i];
+    int done = 0;
+    struct window *w = find_window(env, sc_class, tx, id, behind && count > 0);
     if (w) {
-        hide(env, sc_class, tx, w->tint, tints, w->tints_shown);
-        hide(env, sc_class, tx, w->key, keys, w->keys_shown);
-        w->tints_shown = tints;
-        w->keys_shown = keys;
+        int before = w->shown;
+        w->shown = 0;
+        if (behind && have_layer(env, sc_class, tx, sc, &w->blur, BLUR_LAYER)) {
+            int keypad = 0;
+            for (int i = 1; i < count && !keypad; i++) keypad = is_key(r, i);
+            if (keypad && !logged_keys) { logged_keys = 1; LOGI("PIN pad: %d regions", count); }
+            for (int i = 0; i < count; i++) {
+                struct tint t;
+                if (keypad && is_key(r, i)) {
+                    /* Same blur as the background, so the button has its color. */
+                    r[i].radius = r[0].radius;
+                    t = (struct tint){ 1.0f, white };
+                } else if (wide(&r[i])) {
+                    t = background_tint(&r[i]);
+                    /* This looked too dark on the PIN pad. */
+                    t.alpha *= keypad ? 0.0f : backgrounds;
+                } else {
+                    t = card_tint(&r[i]);
+                    t.alpha *= cards;
+                }
+                show_tint(env, sc_class, tx, sc, w, &r[i], t);
+            }
+            apply(tx, w->blur, r, count);
+            if (w->blur_on_window) apply(tx, sc, NULL, 0);
+            w->blur_on_window = 0;
+            done = 1;
+            if (!logged_behind) { logged_behind = 1; LOGI("blur drawn behind the window"); }
+        } else {
+            if (w->blur) apply(tx, w->blur, NULL, 0);
+            w->blur_on_window = 1;
+        }
+        for (int i = w->shown; i < before; i++)
+            if (w->tint[i]) (*env)->CallStaticVoidMethod(env, sc_class, s_set_alpha, tx, w->tint[i], (jdouble)0);
     }
     pthread_mutex_unlock(windows_lock);
     if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
     (*env)->PopLocalFrame(env, NULL);
+    return done;
 }
 
 static void set_regions(JNIEnv *env, jclass clazz, jlong tx, jlong sc, jobjectArray regions) {
@@ -305,10 +349,7 @@ static void set_regions(JNIEnv *env, jclass clazz, jlong tx, jlong sc, jobjectAr
             r[i].curve[2] = r[i].curve[3] = 255.0f;
         }
     }
-    update_tints(env, clazz, tx, sc, r, used);
-    void *surface = (void *)(uintptr_t)sc;
-    struct vec v = { r, r + used, r + used };
-    set_blur_regions((void *)(uintptr_t)tx, &surface, &v);
+    if (!layers_ready || !draw_behind(env, clazz, tx, sc, r, used)) apply(tx, sc, r, used);
     free(r);
 }
 
@@ -365,7 +406,7 @@ static int setup(JNIEnv *env) {
     for (int i = 0; i < 2; i++)
         if ((*env)->RegisterNatives(env, c, &reports[i], 1) != JNI_OK) (*env)->ExceptionClear(env);
 
-    tint_ready = (s_create = (*env)->GetStaticMethodID(env, c, "nativeCreate",
+    layers_ready = (s_create = (*env)->GetStaticMethodID(env, c, "nativeCreate",
                       "(Landroid/view/SurfaceSession;Ljava/lang/String;IIIIJLandroid/os/Parcel;)J")) &&
         (s_layer_id = (*env)->GetStaticMethodID(env, c, "nativeGetLayerId", "(J)I")) &&
         (s_set_layer = (*env)->GetStaticMethodID(env, c, "nativeSetLayer", "(JJI)V")) &&
@@ -373,11 +414,12 @@ static int setup(JNIEnv *env) {
         (s_set_color = (*env)->GetStaticMethodID(env, c, "nativeSetColor", "(JJ[F)V")) &&
         (s_set_crop = (*env)->GetStaticMethodID(env, c, "nativeSetWindowCrop", "(JJIIII)V")) &&
         (s_set_corner = (*env)->GetStaticMethodID(env, c, "nativeSetCornerRadius", "(JJF)V")) &&
+        (s_set_corners = (*env)->GetStaticMethodID(env, c, "nativeSetCornerRadius", "(JJFFFF)V")) &&
         (s_reparent = (*env)->GetStaticMethodID(env, c, "nativeReparent", "(JJJ)V"));
-    jmethodID finalizer = tint_ready ? (*env)->GetStaticMethodID(env, c, "nativeGetNativeSurfaceControlFinalizer", "()J") : NULL;
+    jmethodID finalizer = layers_ready ? (*env)->GetStaticMethodID(env, c, "nativeGetNativeSurfaceControlFinalizer", "()J") : NULL;
     if (finalizer) release_surface = (void (*)(void *))(uintptr_t)(*env)->CallStaticLongMethod(env, c, finalizer);
-    tint_ready = release_surface != NULL;
-    if (!tint_ready) {
+    layers_ready = release_surface != NULL;
+    if (!layers_ready) {
         (*env)->ExceptionClear(env);
         LOGE("no access to surface functions; tint is off");
     }
