@@ -34,5 +34,6 @@ sh "$MODPATH/bin/a36ff" apply 2>&1 | while IFS= read -r _l; do ui_print "  $_l";
 
 ui_print "- FlagshipLite A36 installed."
 sh "$MODPATH/bin/a36ff" umount | while IFS= read -r _l; do ui_print "  $_l"; done
+sh "$MODPATH/bin/a36ff" files | while IFS= read -r _l; do ui_print "  $_l"; done
 ui_print "- Choose features on the module's screen in KernelSU Manager."
 ui_print "- Use the module Action button before planned cold reboots."

@@ -5,6 +5,9 @@
 # system/ folder and system.prop on disk; they take effect at the next soft
 # reboot, which the user starts.
 #
+# The zip may leave out Samsung files. Features whose files are missing wait
+# until "import" finds them in Download; size and SHA-256 must match.
+#
 # Two features also have an app in /data (features/apps.tsv). It is installed
 # when the feature is on. When the user turns the feature off, it goes back to
 # the stock version, or is uninstalled if stock has none.
@@ -64,6 +67,14 @@ is_on_in() { [ "$(sed -n "s/^$2=//p" "$1" 2>/dev/null | tail -n 1)" != off ]; }
 wanted_from() {
   _out=""
   for _f in $FEATURES; do is_on_in "$1" "$_f" && _out="$_out$_f "; done
+  printf '%s' "$_out"
+}
+
+# From a list of features, keep those with every system file present.
+available() {
+  _lack=$(missing_files | cut -f 2 | sort -u | tr '\n' ' ')
+  _out=""
+  for _f in $1; do has "$_lack" "$_f" || _out="$_out$_f "; done
   printf '%s' "$_out"
 }
 
@@ -171,13 +182,70 @@ disable_smartsuggestions() {
   sync
 }
 
+# --- Files the zip left out ------------------------------------------------
+# features/needs.tsv: path, feature, size, sha256, name, kind, source
+#   kind apk:      source is the download page
+#   kind firmware: from the donor firmware
+#   kind inside:   source is "<path of the APK>:<entry in it>"
+
+missing_files() {
+  while IFS="$TAB" read -r _path _rest; do
+    [ -f "$MOD/payload/$_path" ] || printf '%s\t%s\n' "$_path" "$_rest"
+  done < "$MOD/features/needs.tsv"
+}
+
+in_downloads() { find "$DOWNLOADS" -maxdepth 2 -type f -size "$1c" 2>/dev/null; }
+
+# Copy or extract to a temporary name, check it, then move it into place.
+accept_file() {
+  _dst="$MOD/payload/$1"
+  [ "$(sha256sum "$_dst.part" 2>/dev/null | cut -d ' ' -f 1)" = "$2" ] || { rm -f "$_dst.part"; return 1; }
+  chmod 0644 "$_dst.part" && mv "$_dst.part" "$_dst"
+}
+
+# Fill in missing files. Files from the installed version are reused, so an
+# update does not ask for them again.
+import_files() {
+  _live="${MODULES_DIR%_update}/${MOD##*/}"
+  _list="$MOD/.missing"
+  missing_files > "$_list"
+  while IFS="$TAB" read -r _path _feat _size _sha _name _kind _source; do
+    mkdir -p "$MOD/payload/${_path%/*}" || abort "cannot create folder for $_path"
+    _part="$MOD/payload/$_path.part"
+    # Version 1.x kept its files directly under system/.
+    for _old in "$_live/payload/$_path" "$_live/$_path"; do
+      [ -f "$_old" ] && cp "$_old" "$_part" && accept_file "$_path" "$_sha" && continue 2
+    done
+    if [ "$_kind" = inside ]; then
+      _apk="$MOD/payload/${_source%%:*}"
+      [ -f "$_apk" ] && unzip -p "$_apk" "${_source#*:}" > "$_part" 2>/dev/null
+      accept_file "$_path" "$_sha"
+      continue
+    fi
+    in_downloads "$_size" > "$_list.found"
+    _seen=0; _done=0
+    while IFS= read -r _hit; do
+      _seen=1
+      [ "$(sha256sum "$_hit" | cut -d ' ' -f 1)" = "$_sha" ] || continue
+      cp "$_hit" "$_part" || { rm -f "$_part"; abort "cannot copy $_name; is storage full?"; }
+      if accept_file "$_path" "$_sha"; then _done=1; break; fi
+    done < "$_list.found"
+    if [ "$_done" = 1 ]; then
+      echo "Added $_name."
+    elif [ "$_seen" = 1 ] && [ "$_kind" = apk ]; then
+      echo "A file in Download has the size of $_name, but it is damaged or a different build."
+    fi
+  done < "$_list"
+  rm -f "$_list" "$_list.found"
+}
+
 # --- Apps in /data ---------------------------------------------------------
 
-# Sets A_PKG A_CODE A_NAME A_FILE A_SIZE A_SHA for a feature; fails if it has no app.
+# Sets A_PKG A_CODE A_NAME A_FILE A_SIZE A_SHA A_URL for a feature; fails if it has no app.
 app_of() {
   _line=$(awk -F '\t' -v f="$1" '$1 == f { print; exit }' "$MOD/features/apps.tsv" 2>/dev/null)
   [ -n "$_line" ] || return 1
-  IFS="$TAB" read -r _x A_PKG A_CODE A_NAME A_FILE A_SIZE A_SHA <<LINE
+  IFS="$TAB" read -r _x A_PKG A_CODE A_NAME A_FILE A_SIZE A_SHA A_URL <<LINE
 $_line
 LINE
   [ -n "$A_PKG" ] && [ -n "$A_SHA" ]
@@ -192,7 +260,7 @@ app_ready() { _c=$(installed_code "$A_PKG"); [ -n "$_c" ] && [ "$_c" -ge "$A_COD
 # under any name, because browsers rename files.
 app_file() {
   if [ -f "$MOD/assets/apks/$A_FILE" ]; then echo "$MOD/assets/apks/$A_FILE"; return 0; fi
-  find "$DOWNLOADS" -maxdepth 1 -type f -name '*.apk' -size "${A_SIZE}c" 2>/dev/null | head -n 1 | grep .
+  in_downloads "$A_SIZE" | head -n 1 | grep .
 }
 
 app_state() {
@@ -272,6 +340,7 @@ plan_removals() {
 cmd_apply() {
   [ -f "$MOD/base/floating_feature.xml" ] || abort "missing base/floating_feature.xml; flash the module again"
   take_lock
+  import_files
   mkdir -p "$CONF_DIR" || abort "cannot create $CONF_DIR"
   _new="$CONF_DIR/.features.conf.new"
 
@@ -283,7 +352,8 @@ cmd_apply() {
     done
   } > "$_new" || abort "cannot write $_new"
 
-  _want=$(wanted_from "$_new")
+  _chosen=$(wanted_from "$_new")
+  _want=$(available "$_chosen")
   build_tree "$_want"
 
   # Without a record of what was applied before, assume it was on.
@@ -308,7 +378,8 @@ cmd_apply() {
   mv "$BUILD/system.prop" "$MOD/system.prop" || abort "cannot install system.prop; run apply again"
   _was=$(read_state .applied)
   printf '%s' "$_want" > "$MOD/.applied"
-  plan_removals "$_want" "$_was"
+  # Judged by the choice, not by missing files: those never remove an app.
+  plan_removals "$_chosen" "$_was"
   mv "$_new" "$CONF" || abort "cannot save $CONF"
   sync
 
@@ -316,6 +387,9 @@ cmd_apply() {
     for _r in $(prop "$_f" recommends); do
       has "$_want" "$_r" || echo "Note: $(prop "$_f" title) may need $(prop "$_r" title), which is off."
     done
+  done
+  for _f in $_chosen; do
+    has "$_want" "$_f" || echo "Waiting: $(prop "$_f" title) needs files; see: a36ff files"
   done
   if reboot_needed; then
     echo "Applied. Do a soft reboot from KernelSU Manager to finish."
@@ -326,14 +400,39 @@ cmd_apply() {
 
 reboot_needed() { [ ! -f "$MOD/.booted" ] || [ "$(read_state .booted)" != "$(read_state .applied)" ]; }
 applied_on() { has "$(read_state .applied)" "$1"; }
+chosen() { is_on_in "$CONF" "$1"; }
+cmd_files() {
+  missing_files > "$MOD/.files"
+  [ -s "$MOD/.files" ] || echo "No files are missing."
+  while IFS="$TAB" read -r _path _feat _size _sha _name _kind _source; do
+    [ "$_kind" = inside ] && continue
+    printf '%s (%s), %s bytes\n' "$_name" "$_feat" "$_size"
+    [ "$_kind" = apk ] && echo "  $_source"
+  done < "$MOD/.files"
+  rm -f "$MOD/.files"
+}
+# The files one feature still needs, as JSON items.
+json_files() {
+  _c=""
+  missing_files | while IFS="$TAB" read -r _path _feat _size _sha _name _kind _source; do
+    [ "$_feat" = "$1" ] && [ "$_kind" != inside ] || continue
+    [ "$_kind" = apk ] || _source=""
+    printf '%s{"name":"%s","kind":"%s","size":%s,"url":"%s","found":%s}' "$_c" "$_name" "$_kind" "$_size" \
+      "$_source" "$([ -n "$(in_downloads "$_size")" ] && echo true || echo false)"
+    _c=,
+  done
+}
 onoff() { if "$@"; then echo on; else echo off; fi; }
 
 cmd_list() {
   printf '%-16s %-5s %-8s %s\n' FEATURE STATE RUNNING TITLE
   for _f in $FEATURES; do
-    printf '%-16s %-5s %-8s %s\n' "$_f" "$(onoff applied_on "$_f")" \
+    _s=$(onoff applied_on "$_f")
+    [ "$_s" = off ] && chosen "$_f" && _s="wait"
+    printf '%-16s %-5s %-8s %s\n' "$_f" "$_s" \
       "$(onoff has "$(read_state .booted)" "$_f")" "$(prop "$_f" title)"
   done
+  [ -n "$(missing_files)" ] && echo "wait = files are missing; see: a36ff files"
   reboot_needed && echo "Soft reboot needed: RUNNING does not match STATE yet."
   return 0
 }
@@ -354,14 +453,16 @@ cmd_json() {
     "$(sed -n 's/^version=//p' "$MOD/module.prop")" "$(reboot_needed && echo true || echo false)"
   _sep=""
   for _f in $FEATURES; do
-    printf '%s{"id":"%s","on":%s,"running":%s' "$_sep" "$_f" \
+    printf '%s{"id":"%s","on":%s,"applied":%s,"running":%s' "$_sep" "$_f" \
+      "$(chosen "$_f" && echo true || echo false)" \
       "$(applied_on "$_f" && echo true || echo false)" \
       "$(has "$_run" "$_f" && echo true || echo false)"
     for _k in title description risk note umount recommends; do
       printf ',"%s":"%s"' "$_k" "$(prop "$_f" "$_k")"
     done
+    printf ',"files":[%s]' "$(json_files "$_f")"
     if app_of "$_f"; then
-      printf ',"app":{"name":"%s","state":"%s","url":"%s"}' "$A_NAME" "$(app_state)" "$(prop "$_f" url)"
+      printf ',"app":{"name":"%s","state":"%s","size":%s,"url":"%s"}' "$A_NAME" "$(app_state)" "$A_SIZE" "$A_URL"
     fi
     printf '}'
     _sep=,
@@ -402,6 +503,8 @@ Usage: a36ff <command>
   apply [name=on|off]...   change several at once, or rebuild with no changes
   install <name>           install the feature's app from the module or Download
   umount                   list the apps that need Umount modules OFF
+  files                    list the files that are still missing
+  import                   add missing files from the Download folder
   check                    compare the running system with your choices
   json                     state for the module screen
 Changes take effect after a soft reboot, which you start yourself.
@@ -434,6 +537,8 @@ case "$CMD" in
   umount) cmd_umount ;;
   json) cmd_json ;;
   check) cmd_check ;;
+  files) cmd_files ;;
+  import) cmd_apply ;;
   install) cmd_install "${1:-}" ;;
   # Internal, called by boot-completed.sh.
   apps) cmd_apps ;;

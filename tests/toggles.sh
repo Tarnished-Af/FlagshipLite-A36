@@ -66,6 +66,20 @@ PATH="$W/tools:$PATH" sh "$W/repo/build.sh" --apks "$W/in" --donor-dir "$W/in" -
   || { cat "$W/build.log"; die "build.sh"; }
 ZIP=$(ls "$W"/out/*.zip)
 ok "build.sh packs every file and maps it to a feature"
+# No tools and no inputs needed for the code-only zip.
+sh "$W/repo/build.sh" --no-apks --out "$W/out2" >"$W/build.log" 2>&1 || { cat "$W/build.log"; die "--no-apks"; }
+sh "$W/repo/build.sh" --no-apks --donor-dir "$W/in" --out "$W/out2" --force >"$W/build.log" 2>&1 || { cat "$W/build.log"; die "--no-apks --donor-dir"; }
+python3 - "$W" "$ZIP" <<'P'
+import glob, sys, zipfile
+full = {i.filename: i.CRC for i in zipfile.ZipFile(sys.argv[2]).infolist()}
+code = {i.filename: i.CRC for i in zipfile.ZipFile(glob.glob(f"{sys.argv[1]}/out2/*code-only.zip")[0]).infolist()}
+noapk = {i.filename: i.CRC for i in zipfile.ZipFile(glob.glob(f"{sys.argv[1]}/out2/*no-apks.zip")[0]).infolist()}
+assert not [n for n in code if n.endswith((".apk", ".so"))]
+missing = {n for n in full if n not in code}
+assert len(missing) == 7 + 4 + 10, missing            # APKs, MediaSearch libraries, firmware files
+assert {n for n in full if n not in noapk} == {n for n in missing if n.endswith(".apk") or "/lib/arm64/" in n}
+P
+ok "--no-apks leaves out exactly the APKs, and without --donor-dir every Samsung file"
 
 # --- 2. Reference: what 1.11.3 puts on the phone ---------------------------
 cat > "$W/ref.sh" <<'T'
@@ -187,9 +201,13 @@ P
   ok "$NAME: Now Brief off disables Smart Suggestions first; a failure changes nothing"
 
   mv "$M/payload/system/lib64/libgui.so" "$R/x"
-  if ff on live_blur >/dev/null 2>&1; then die "$NAME: ignored a missing file"; fi
-  check now_brief; [ ! -e "$M/.build" ] && [ ! -e "$M/.lock" ] || die "$NAME: leftovers"
-  mv "$R/x" "$M/payload/system/lib64/libgui.so"
+  ff on live_blur | grep -q '^Waiting: Live blur' || die "$NAME: missing file not reported"
+  check now_brief; ff list | grep -q '^live_blur  *wait' || die "$NAME: wait state"
+  ff off live_blur >/dev/null
+  mv "$R/x" "$M/payload/system/lib64/libgui.so"; mv "$M/patch/feature_flags.tsv" "$R/x"
+  if ff on extras >/dev/null 2>&1; then die "$NAME: ignored a failed build"; fi
+  mv "$R/x" "$M/patch/feature_flags.tsv"; check now_brief
+  [ ! -e "$M/.build" ] && [ ! -e "$M/.lock" ] || die "$NAME: leftovers"
   if ff on nonsense >/dev/null 2>&1; then die "$NAME: accepted an unknown feature"; fi
   if ff apply animations=maybe >/dev/null 2>&1; then die "$NAME: accepted a bad value"; fi
   ok "$NAME: a broken build or bad name leaves the module as it was"
@@ -235,15 +253,58 @@ P
   ok "$NAME: turning a feature off removes only its own app, after the reboot, once"
   mv "$CALLS.apps" "$CALLS"
 
+  # A zip without Samsung files, filled from Download.
+  FULL=$M; M="$R/two/modules/a36_flagship_clean"; mkdir -p "$M"; rm -rf "$R/conf" "$R/dl"; mkdir -p "$R/dl/sub"
+  python3 -c 'import sys,zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$W"/out2/*code-only.zip "$M"
+  mkdir -p "$M/base"; cp "$FULL/base/floating_feature.xml" "$M/base/"
+  FREE="animations aod_wallpaper camera_gallery extras offline_llm"
+  echo enabled > "$R/ss"
+  : > "$CALLS"; ff apply | grep -q '^Waiting: Galaxy AI core' || die "$NAME: waiting not reported"
+  # shellcheck disable=SC2086
+  check $FREE
+  [ ! -e "$M/.remove" ] || die "$NAME: missing files planned an app removal"
+  [ "$(ff files | grep -c 'https://www.apkmirror.com')" = 6 ] || die "$NAME: download pages"
+  i=0; for f in "$W"/in/*; do i=$((i + 1)); cp "$f" "$R/dl/sub/file ($i)"; done
+  AI=$(awk -F '\t' '$5 ~ /^SamsungAiCore/ { print $4 }' "$M/features/needs.tsv")
+  for f in "$R"/dl/sub/*; do
+    case "$(sha256sum "$f")" in *"$AI"*) mv "$f" "$R/ai"; tr 'a-z' 'b-za' < "$R/ai" > "$f" ;; esac
+  done
+  ff import > "$R/a"; grep -q 'SamsungAiCore.*damaged' "$R/a" || die "$NAME: damaged APK accepted"
+  # shellcheck disable=SC2046
+  check $(echo "$ALL" | sed 's/galaxy_ai_core//')
+  mv "$R/ai" "$R/dl/ai.apk"; ff import >/dev/null; check $ALL
+  (cd "$M" && find system payload -type f ! -name '*.part' | sort) > "$R/a"
+  (cd "$FULL" && ff_sys=$(cat "$W/ref.files") && printf '%s\n' "$ff_sys"; cd "$FULL" && find payload -type f) | sort | cmp - "$R/a" \
+    || die "$NAME: imported module differs from the full one"
+  ok "$NAME: a code-only zip works alone, and equals the full one once files are in Download"
+
+  rm -rf "$R/dl"; mkdir "$R/dl"; OLD=$M; M="$R/two/modules_update/a36_flagship_clean"; mkdir -p "$M"
+  python3 -c 'import sys,zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$W"/out2/*code-only.zip "$M"
+  mkdir -p "$M/base"; cp "$OLD/base/floating_feature.xml" "$M/base/"
+  ff apply >/dev/null; check $ALL
+  rm -rf "$M/payload" "$M/system" "$OLD/payload"
+  python3 -c 'import sys,zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$W"/out2/*code-only.zip "$M"
+  ff apply >/dev/null; check $ALL
+  ok "$NAME: updating reuses the files already installed, also from version 1.x"
+
   if grep -Ev '^(am force-stop|pm (list packages|disable-user --user 0)) ?.*com.samsung.android.smartsuggestions$' "$CALLS"; then
     die "$NAME: unexpected package command"
   fi
   ok "$NAME: switching features runs no other package command"
 }
 
-suite sh sh
-command -v busybox >/dev/null && suite "busybox sh" busybox
-command -v mksh >/dev/null && suite mksh mksh
+# The shells run side by side; each works in its own folder.
+PIDS=""
+run() { if command -v "${1%% *}" >/dev/null; then suite "$1" "$2" > "$W/log-$2" 2>&1 & PIDS="$PIDS $!:$2"; fi; }
+run sh sh
+run "busybox sh" busybox
+run mksh mksh
+BAD=0
+for p in $PIDS; do
+  wait "${p%%:*}" || BAD=1
+  cat "$W/log-${p#*:}"
+done
+[ "$BAD" = 0 ] || die "see above"
 
 grep -h '^[a-z]*=' "$REPO"/module/features/*[!m].prop 2>/dev/null | grep '["\\]' && die "quotes in a feature file"
-printf 'All %s checks passed.\n' "$PASS"
+printf 'All %s checks passed.\n' "$((PASS + $(cat "$W"/log-* | grep -c '^\[PASS\]')))"

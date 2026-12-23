@@ -98,6 +98,15 @@ Developed and tested on Linux; requires POSIX `sh`, `python3`, `aapt2` (or `aapt
 ./build.sh --apks /path/to/apks --donor-dir /path/to/donor --out /path/to/output
 ```
 
+To leave the APKs out and download them from the module screen instead:
+
+```sh
+./build.sh --no-apks --donor-dir /path/to/donor --out /path/to/output   # firmware files included
+./build.sh --no-apks --out /path/to/output                              # no Samsung files at all
+```
+
+See [`docs/toggles.md`](docs/toggles.md#zips-without-samsung-files) for how the module picks up the files.
+
 `build.sh` verifies every APK's `package`, `versionCode`, byte size, SHA-256, and `apksigner` certificate against [`manifest.json`](manifest.json), extracts and SHA-256 verifies the 4 `MediaSearch` `.so` libraries from `MediaSearch.apk`, generates the 4 reproducible XMLs with `aapt2`, verifies the 10 donor files inside `--donor-dir` against [`manifest.json`](manifest.json), refuses to overwrite an existing output zip unless `--force` is passed, and creates a Zip64-enabled module archive without modifying any input files. See [`docs/manifest-schema.md`](docs/manifest-schema.md) and [`docs/xml-generator.md`](docs/xml-generator.md) for schema and XML generation details.
 
 ## Installation & Reboot Workflow
