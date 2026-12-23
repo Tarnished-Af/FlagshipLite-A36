@@ -40,6 +40,50 @@ class TintTest {
         check(kept == 16, "old windows let go of their tint: " + kept);
         check(SurfaceControl.released() == layers.size() - kept, "removed tints are freed");
         draw(101, new Region(1, 1080, 2340), new Region(1, 1080, 2340), new Region(1, 1080, 2340), new Region(1, 1080, 2340));
+        keypad();
         System.out.println("tint ok");
+    }
+
+    /** A PIN pad button: small, weaker blur, and a curve that lifts dark colors. */
+    static class Key extends Region {
+        Key(float alpha, int x) { super(alpha, 0, 0); rect.left = x; rect.right = x + 200; rect.top = 900; rect.bottom = 1100; }
+        int getBlurRadius() { return 128; }
+        SemBlurInfo.ColorCurve getColorCurve() {
+            SemBlurInfo.ColorCurve c = new SemBlurInfo.ColorCurve();
+            c.mMinX = 15; c.mMinY = 50; c.mMaxX = 230; c.mMaxY = 180;
+            return c;
+        }
+    }
+    static int visible(int z) {
+        int n = 0;
+        for (Layer l : layers.values()) if (l.parent == 300 && l.z == z && l.alpha > 0) n++;
+        return n;
+    }
+    static void keypad() {
+        Region background = new Region(1, 1080, 2340);
+        draw(300, background);
+        check(visible(-1000) == 1 && visible(1000) == 0, "background alone is tinted");
+        SemBlurRegionData[] pad = new SemBlurRegionData[14];
+        pad[0] = background;
+        for (int i = 1; i < 14; i++) pad[i] = new Key(0.5f, 10 * i);
+        draw(300, pad);
+        check(visible(-1000) == 0 && visible(1000) == 13, "PIN pad: light buttons, no dark background");
+        for (Layer l : layers.values())
+            if (l.z == 1000) check(Math.abs(l.alpha - 0.1f) < 0.001f && l.color[0] == 1 && l.crop.top == 900, "button look");
+        int made = layers.size();
+        draw(300, pad);
+        check(layers.size() == made, "layers reused");
+        SemBlurRegionData[] many = new SemBlurRegionData[30];
+        many[0] = background;
+        for (int i = 1; i < 30; i++) many[i] = new Key(1, 10 * i);
+        draw(300, many);
+        check(visible(1000) == 16, "button limit");
+        draw(300, background, new Region(1, 300, 300));
+        check(visible(-1000) == 1 && visible(1000) == 0, "PIN pad closed");
+        draw(300);
+        check(visible(-1000) == 0 && visible(1000) == 0, "all hidden");
+        draw(300, new Key(1, 0));
+        check(visible(1000) == 0, "no background, no keypad");
+        System.out.println("keypad ok");
     }
 }

@@ -28,7 +28,7 @@
 ## 5. Uneven Blur Strength (Keypad, Shade, Home-Screen Edit)
 - **Symptom:** Live background blur strength is uneven across surfaces: lockscreen keypad too strong, home-screen edit too strong, notification shade too weak.
 - **Cause:** One UI sends color settings (brightness range, contrast, saturation, gradient) with each blur. The stock `surfaceflinger` ignores them: `BlurFilter::drawBlurRegion` takes only shape, radius and alpha, and the program has no shader for the rest. The S25 Ultra libraries only passed the settings along, so they looked the same.
-- **Status:** 2.0.0-dev3 imitates the color settings on large blurs (at least 600 px on both sides) with a flat gray layer under the window; not yet tested on the phone. Buttons and notifications are still uncorrected. `setprop debug.a36blur.tint <percent>` (0 = off) and `debug.a36blur.scale <percent>` change it live.
+- **Status:** Large blurs (at least 600 px on both sides) get a flat gray layer under the window; seen working on the phone with 2.0.0-dev3, but it made the PIN pad background too dark. Since 2.0.0-dev4 the PIN pad background has no gray layer, and its buttons use the background's blur with a white layer on top (not yet tested on the phone; dark digits on a light wallpaper would look slightly faded). Notifications are still uncorrected. Live settings, in percent: `setprop debug.a36blur.tint` (100), `debug.a36blur.keys` (20, white on PIN buttons) and `debug.a36blur.scale` (100).
 
 ## 6. Bundled APK Auto-Install Testing Scope
 - **Limitation:** Bundled APK auto-install (`assets/apks/PhotoEditor_3.9.09.16.apk` in `module/boot-completed.sh`) was only tested on a phone that already had that APK installed; fresh installation when absent has not been verified on-device.
