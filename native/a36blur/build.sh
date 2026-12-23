@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds libcompiler_rt.so (our own code, no Samsung files) and the test zip.
-# Needs clang, lld and zip. With a JDK, "build.sh test" checks the Java side.
+# Needs clang, lld, llvm, curl, dpkg-deb, python3 and zip. With a JDK, "build.sh test" checks the Java side.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 out=${OUT:-$here/../../dist}
@@ -23,12 +23,26 @@ stub() {
 }
 stub libgui.so "$sym"
 stub liblog.so __android_log_print
-stub libc.so calloc free
+stub libc.so calloc free abort memset memcpy
+
+# The original libcompiler_rt.so holds LLVM's open-source builtins and a few
+# RenderScript files link to it, so ours carries the same functions.
+rt=${RT_DEB:-$here/../../dist/.libclang-rt-arm64.deb}
+rt_url=http://ports.ubuntu.com/ubuntu-ports/pool/universe/l/llvm-toolchain-18/libclang-rt-18-dev_18.1.8-20ubuntu11_arm64.deb
+rt_sha=a30bdaba557fc5ce091876292183cc1c364cf6ca75f9e316c1e129fc99f162a9
+[ -f "$rt" ] || { mkdir -p "$(dirname "$rt")"; curl -sSfL -o "$rt" "$rt_url"; }
+echo "$rt_sha  $rt" | sha256sum -c --quiet
+dpkg-deb -x "$rt" "$tmp/rt"
+mkdir "$tmp/obj"
+(cd "$tmp/obj" && llvm-ar x "$tmp/rt/usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.builtins-aarch64.a")
+# These need more of libc or startup code, and nothing on the phone gets them from here.
+for _o in emutls eprintf enable_execute_stack gcc_personality_v0 cpu_model aarch64; do rm -f "$tmp/obj/$_o".*o; done
+python3 "$here/export_symbols.py" "$tmp"/obj/*.o
 mkdir -p "$tmp/zip/system/lib64"
 $cc -Wall -Wextra -fvisibility=hidden -mbranch-protection=standard -idirafter "$here/../include" \
   -Wl,-soname,libcompiler_rt.so -Wl,-z,max-page-size=16384 -Wl,--hash-style=both \
   -Wl,-z,now -Wl,-z,relro -Wl,--no-undefined -Wl,--build-id=sha1 -Wl,-s \
-  -o "$tmp/zip/system/lib64/libcompiler_rt.so" "$here/a36blur.c" "$tmp/libgui.so" "$tmp/liblog.so" "$tmp/libc.so"
+  -o "$tmp/zip/system/lib64/libcompiler_rt.so" "$here/a36blur.c" "$here/builtins_support.c" "$tmp"/obj/*.o "$tmp/libgui.so" "$tmp/liblog.so" "$tmp/libc.so"
 cp "$here/test-module/"* "$tmp/zip/"
 cp "$here/../../module/features/live_blur.system.prop" "$tmp/zip/system.prop"
 rm -f "$out/a36-own-blur-test.zip"
