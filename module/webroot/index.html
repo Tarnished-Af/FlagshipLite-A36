@@ -61,6 +61,7 @@
   .app { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 0 16px 16px; }
   .app p { flex: 1 1 180px; font-size: 14px; }
   .app button { font-size: 15px; }
+  .files .app { padding-bottom: 12px; }
   .item + .item { border-top: 1px solid var(--line); }
   button:disabled, input:disabled { opacity: .5; }
   pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0 0; font: inherit; font-size: 14px; }
@@ -128,23 +129,53 @@ function showBar() {
 const APP_TEXT = {
   installed: a => a.name + ' is installed.',
   found: a => a.name + ' was found and installs after the next soft reboot.',
-  missing: a => a.name + ' is not installed. Download it to the phone, then come back here.'
+  missing: a => a.name + ', ' + megabytes(a.size) + ', is not installed.'
 };
+
+const megabytes = n => n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n >= 1e6 ? Math.round(n / 1e6) + ' MB' : Math.ceil(n / 1000) + ' KB';
+
+function openButton(url) {
+  const b = el('button', '', 'Download');
+  b.onclick = () => shell("am start -a android.intent.action.VIEW -d '" + url + "'")
+    .catch(e => banner('Could not open the browser.', e.message));
+  return b;
+}
+
+function filesRow(f) {
+  const box = el('div', 'files');
+  for (const x of f.files.filter(x => x.kind === 'apk')) {
+    const line = el('div', 'app');
+    line.append(el('p', '', x.name + ', ' + megabytes(x.size) + (x.found ? '. Found in Download.' : '')));
+    if (!x.found) line.append(openButton(x.url));
+    box.append(line);
+  }
+  const firmware = f.files.filter(x => x.kind === 'firmware');
+  if (firmware.length) {
+    box.append(el('div', 'app', ''));
+    box.lastChild.append(el('p', '', 'From the S25 Ultra firmware: ' +
+      firmware.map(x => x.name + (x.found ? ' (found)' : '')).join(', ')));
+  }
+  const line = el('div', 'app');
+  const some = f.files.some(x => x.found), all = f.files.every(x => x.found);
+  const b = el('button', some ? '' : 'plain', some ? 'Add found files' : 'Check Download again');
+  b.onclick = some ? () => work('import', b, 'Adding, this can take a minute…') : refresh;
+  line.append(el('p', '', all ? 'Everything is here.' : 'Leave the files in Download, then come back here.'), b);
+  box.append(line);
+  return box;
+}
 
 function appRow(f) {
   const box = el('div', 'app');
   box.append(el('p', '', APP_TEXT[f.app.state](f.app)));
   if (f.app.state === 'found') {
     const b = el('button', '', 'Install now');
-    b.onclick = () => install(f, b);
+    b.onclick = () => work('install ' + f.id, b, 'Installing, this can take a few minutes…');
     box.append(b);
   }
   if (f.app.state === 'missing' && f.app.url) {
-    const get = el('button', '', 'Get the APK'), again = el('button', 'plain', 'Check again');
-    get.onclick = () => shell("am start -a android.intent.action.VIEW -d '" + f.app.url + "'")
-      .catch(e => banner('Could not open the browser.', e.message));
+    const again = el('button', 'plain', 'Check Download again');
     again.onclick = refresh;
-    box.append(get, again);
+    box.append(openButton(f.app.url), again);
   }
   return box;
 }
@@ -155,11 +186,13 @@ async function refresh() {
   catch (e) { banner('Could not read the module.', e.message); }
 }
 
-async function install(f, button) {
+async function work(command, button, text) {
   busy(true);
-  button.textContent = 'Installing, this can take a few minutes…';
-  try { banner((await run('install ' + f.id)).trim() || f.app.name + ' is installed.'); }
-  catch (e) { banner('Not installed.', e.message); }
+  button.textContent = text;
+  try {
+    const out = await run(command);
+    banner('Done.', out.split('\n').filter(l => l && !l.startsWith('Waiting')).join('\n'));
+  } catch (e) { banner('That did not work.', e.message); }
   await refresh();
   busy(false);
   scrollTo({ top: 0 });
@@ -172,7 +205,9 @@ function draw() {
     words.append(el('div', 'name', f.title), el('div', 'dim', f.description));
     if (f.risk === 'high') words.append(el('div', 'note risk', 'Higher risk: test this one on its own.'));
     if (f.note) words.append(el('div', 'note', f.note));
-    if (f.on !== f.running) words.append(el('div', 'note', 'Turns ' + (f.on ? 'on' : 'off') + ' after a soft reboot.'));
+    const waiting = f.on && f.files.length > 0;
+    if (waiting) words.append(el('div', 'note risk', 'Waiting for files.'));
+    else if (f.on !== f.running) words.append(el('div', 'note', 'Turns ' + (f.on ? 'on' : 'off') + ' after a soft reboot.'));
     box.type = 'checkbox';
     box.setAttribute('role', 'switch');
     box.setAttribute('aria-label', f.title);
@@ -180,10 +215,11 @@ function draw() {
     box.onchange = () => { wanted[f.id] = box.checked; showBar(); };
     row.append(words, box);
     item.append(row);
+    if (waiting) item.append(filesRow(f));
     if (f.app && f.on) item.append(appRow(f));
     return item;
   }));
-  const apps = state.features.filter(f => f.on).flatMap(f => f.umount.split(' ').filter(Boolean));
+  const apps = state.features.filter(f => f.applied).flatMap(f => f.umount.split(' ').filter(Boolean));
   $('umount').hidden = apps.length === 0;
   $('apps').replaceChildren(...apps.map(a => el('li', '', a)));
   showBar();

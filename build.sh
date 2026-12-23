@@ -23,6 +23,7 @@
 #
 # Usage:
 #   ./build.sh --apks <dir> --donor-dir <dir> --out <dir> [--force]
+#   ./build.sh --no-apks [--donor-dir <dir>] --out <dir> [--force]
 #
 # Output (in --out): FlagshipLite-A36-<version>.zip, plus the optional
 # OfflineLanguageModel APK copied unchanged next to it (it is not packed into
@@ -40,10 +41,12 @@ APKS_DIR=""
 DONOR_DIR=""
 OUT_DIR=""
 FORCE=0
+NO_APKS=0
 
 usage() {
   cat <<'EOF'
 Usage: ./build.sh --apks <dir> --donor-dir <dir> --out <dir> [--force]
+       ./build.sh --no-apks [--donor-dir <dir>] --out <dir> [--force]
 
 Options:
   --apks <dir>          Directory searched recursively for the 8 Samsung APKs
@@ -56,6 +59,9 @@ Options:
                         6 XMLs from donor firmware (matched by size + sha256)
   --out <dir>           Output directory: module zip, optional separate APK and
                         SHA256SUMS
+  --no-apks             Pack no APKs. The module offers a download button for
+                        each one and takes them from the Download folder.
+                        Without --donor-dir the zip holds no Samsung files.
   --force, -f           Overwrite existing output files if present
   --help, -h            Show this help message
 EOF
@@ -99,6 +105,10 @@ while [ "$#" -gt 0 ]; do
       OUT_DIR="${1#--out=}"
       shift
       ;;
+    --no-apks)
+      NO_APKS=1
+      shift
+      ;;
     --force|-f|--overwrite)
       FORCE=1
       shift
@@ -114,12 +124,16 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
-[ -n "$APKS_DIR" ] || { usage >&2; die "Missing --apks <dir>"; }
-[ -n "$DONOR_DIR" ] || { usage >&2; die "Missing --donor-dir <dir>"; }
+if [ "$NO_APKS" -eq 1 ]; then
+  [ -z "$APKS_DIR" ] || die "--apks and --no-apks cannot be used together"
+else
+  [ -n "$APKS_DIR" ] || { usage >&2; die "Missing --apks <dir>"; }
+  [ -n "$DONOR_DIR" ] || { usage >&2; die "Missing --donor-dir <dir>"; }
+  [ -d "$APKS_DIR" ] || die "--apks directory does not exist: $APKS_DIR"
+fi
 [ -n "$OUT_DIR" ] || { usage >&2; die "Missing --out <dir>"; }
 
-[ -d "$APKS_DIR" ] || die "--apks directory does not exist: $APKS_DIR"
-[ -d "$DONOR_DIR" ] || die "--donor-dir directory does not exist: $DONOR_DIR"
+[ -z "$DONOR_DIR" ] || [ -d "$DONOR_DIR" ] || die "--donor-dir directory does not exist: $DONOR_DIR"
 [ -f "$MANIFEST" ] || die "Missing manifest.json at: $MANIFEST"
 [ -d "$MODULE_DIR" ] || die "Missing module directory at: $MODULE_DIR"
 [ -f "$PATCH_FILE" ] || die "Missing patch file at: $PATCH_FILE"
@@ -128,6 +142,8 @@ done
 command -v python3 >/dev/null 2>&1 || die "Required dependency missing: python3"
 
 AAPT_BIN=""
+CERT_TOOL=""
+if [ "$NO_APKS" -eq 0 ]; then
 if command -v aapt2 >/dev/null 2>&1; then
   AAPT_BIN="aapt2"
 elif command -v aapt >/dev/null 2>&1; then
@@ -136,7 +152,6 @@ else
   die "Required dependency missing: aapt2 or aapt"
 fi
 
-CERT_TOOL=""
 if command -v apksigner >/dev/null 2>&1; then
   CERT_TOOL="apksigner"
 elif command -v openssl >/dev/null 2>&1; then
@@ -144,10 +159,15 @@ elif command -v openssl >/dev/null 2>&1; then
 else
   die "Required dependency missing: apksigner (or openssl)"
 fi
+fi
 
 MOD_VERSION=$(sed -n 's/^version=//p' "$MODULE_DIR/module.prop" | head -n 1 | tr -d '\r')
 [ -n "$MOD_VERSION" ] || MOD_VERSION="custom"
-OUT_ZIP="$OUT_DIR/FlagshipLite-A36-${MOD_VERSION}.zip"
+SUFFIX=""
+if [ "$NO_APKS" -eq 1 ]; then
+  if [ -n "$DONOR_DIR" ]; then SUFFIX="-no-apks"; else SUFFIX="-code-only"; fi
+fi
+OUT_ZIP="$OUT_DIR/FlagshipLite-A36-${MOD_VERSION}${SUFFIX}.zip"
 
 if [ -e "$OUT_ZIP" ] && [ "$FORCE" -ne 1 ]; then
   die "Output file already exists (pass --force to overwrite): $OUT_ZIP"
@@ -193,6 +213,7 @@ ms_libs_spec = manifest.get("mediasearch_libs", [])
 gen_xmls_spec = manifest.get("generated_xmls", [])
 donor_obj = manifest.get("donor", {})
 donor_spec = donor_obj.get("files", []) if isinstance(donor_obj, dict) else []
+no_apks = not apks_dir
 
 if not apks_spec:
     sys.stderr.write("ERROR: manifest.json contains no 'apks' entries\n")
@@ -201,7 +222,7 @@ if os.path.exists(sums_path) and not force:
     sys.stderr.write(f"ERROR: Output file already exists (pass --force to overwrite): {sums_path}\n")
     sys.exit(1)
 for _e in apks_spec:
-    if _e.get("optional"):
+    if _e.get("optional") and not no_apks:
         _name = _e.get("output_name") or os.path.basename(_e.get("module_path") or _e["path"])
         _p = os.path.join(out_dir_path, _name)
         if os.path.exists(_p) and not force:
@@ -233,14 +254,34 @@ def read_tsv(name):
         return [line.rstrip("\n").split("\t") for line in fh][1:]
 
 
-# Apps that go to /data: feature, package, versionCode, name, file, size, sha256.
+def download_page(entry):
+    return (
+        "https://www.apkmirror.com/?post_type=app_release&searchtype=apk&s="
+        + entry["package"] + "+" + entry["versionName"]
+    )
+
+
+# Apps that go to /data: feature, package, versionCode, name, file, size, sha256, page.
 app_rows = []
 for _e in apks_spec:
     _p = _e.get("module_path") or _e["path"]
     if not _p.startswith("system/"):
         _file = os.path.basename(_p)
         _name = f"{_file.split('_')[0]} {_e['versionName']}"
-        app_rows.append([_e["feature"], _e["package"], str(_e["versionCode"]), _name, _file, str(_e["size"]), _e["sha256"].lower()])
+        app_rows.append([_e["feature"], _e["package"], str(_e["versionCode"]), _name, _file, str(_e["size"]), _e["sha256"].lower(), download_page(_e)])
+
+# Files the module can take from the phone's Download folder if the zip lacks them.
+need_rows = []
+apk_path_of = {_e["package"]: _e.get("module_path") or _e["path"] for _e in apks_spec}
+for _e in apks_spec:
+    _p = apk_path_of[_e["package"]]
+    if _p.startswith("system/"):
+        _name = os.path.basename(_p)[: -len(".apk")] + " " + _e["versionName"]
+        need_rows.append([_p, _e["feature"], str(_e["size"]), _e["sha256"].lower(), _name, "apk", download_page(_e)])
+for _e in ms_libs_spec:  # after the APKs, because they are taken out of one
+    need_rows.append([_e["path"], _e["feature"], str(_e["size"]), _e["sha256"].lower(), os.path.basename(_e["path"]), "inside", apk_path_of[_e["apk_package"]] + ":" + _e["apk_entry"]])
+for _e in donor_spec:
+    need_rows.append([_e["path"], _e["feature"], str(_e["size"]), _e["sha256"].lower(), os.path.basename(_e["path"]), "firmware", "-"])
 
 flag_rows = read_tsv("feature_flags.tsv")
 if [r[0] for r in flag_rows] != [r[0] for r in read_tsv("floating_feature.patch.tsv")]:
@@ -415,6 +456,10 @@ def generate_default_permissions_xml(apk_path, expected_pkg):
             perms.append(pname)
     if not perms:
         raise RuntimeError(f"No AOSP dangerous permissions found via {aapt_bin} in {apk_path}")
+    return default_permissions_xml(expected_pkg, perms)
+
+
+def default_permissions_xml(expected_pkg, perms):
     pkg_attr = xml_escape(expected_pkg, {'"': "&quot;"})
     lines = [
         "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>",
@@ -435,7 +480,11 @@ def generate_preinstalled_packages_xml(apk_path, expected_pkg):
     badging = inspect_apk_badging(apk_path)
     if badging is None or badging[0] != expected_pkg:
         raise RuntimeError(f"Package mismatch when generating preinstalled-packages XML from {apk_path}")
-    pkg_attr = xml_escape(badging[0], {'"': "&quot;"})
+    return preinstalled_packages_xml(badging[0])
+
+
+def preinstalled_packages_xml(pkg):
+    pkg_attr = xml_escape(pkg, {'"': "&quot;"})
     xml_text = (
         '<?xml version="1.0" encoding="utf-8"?>\n'
         "<config>\n"
@@ -450,6 +499,9 @@ def generate_preinstalled_packages_xml(apk_path, expected_pkg):
 
 
 # 1. Index and verify the 10 donor files in --donor-dir by size + sha256 (ignoring filenames)
+if not donor_dir:
+    donor_spec = []
+    print("[NOTICE] No --donor-dir: the module will ask for the firmware files.")
 needed_by_size = {}
 for entry in donor_spec:
     exp_size = int(entry["size"])
@@ -516,9 +568,13 @@ if missing_donor:
 
 for dest_path, matched_path in resolved_donor:
     print(f"[OK] Donor {dest_path} <- {matched_path}")
-print(f"[OK] Verified {len(resolved_donor)} donor files from {donor_dir}")
+if donor_dir:
+    print(f"[OK] Verified {len(resolved_donor)} donor files from {donor_dir}")
 
 # 2. Index all APKs in --apks recursively by (package, versionCode)
+if no_apks:
+    apks_spec, ms_libs_spec = [], []
+    print("[NOTICE] --no-apks: the module will offer a download button for each APK.")
 apk_candidates = {}
 all_apk_infos = []
 for root, dirs, files in os.walk(apks_dir, followlinks=True):
@@ -646,6 +702,13 @@ try:
         dest_path = entry["path"]
         gen_kind = entry["generator"]
         apk_pkg = entry["apk_package"]
+        if no_apks:
+            if gen_kind == "aapt2_dangerous_permissions":
+                raw = default_permissions_xml(apk_pkg, entry["permissions"])
+            else:
+                raw = preinstalled_packages_xml(apk_pkg)
+            generated_xml_blobs.append((dest_path, raw))
+            continue
         apk_path = resolved_by_pkg.get(apk_pkg)
         if not apk_path:
             raise RuntimeError(f"Cannot generate {dest_path}: missing resolved APK for {apk_pkg}")
@@ -656,7 +719,7 @@ try:
         else:
             raise RuntimeError(f"Unknown XML generator '{gen_kind}' for {dest_path}")
         generated_xml_blobs.append((dest_path, raw))
-    print(f"[OK] Generated {len(generated_xml_blobs)} XML files from verified APKs ({aapt_bin})")
+    print(f"[OK] Generated {len(generated_xml_blobs)} XML files" + ("" if no_apks else f" from verified APKs ({aapt_bin})"))
 except Exception as exc:
     sys.stderr.write(f"ERROR: {exc}\n")
     sys.exit(1)
@@ -707,6 +770,10 @@ try:
         zi_apps = zipfile.ZipInfo("features/apps.tsv")
         zi_apps.external_attr = (0o100000 | 0o644) << 16
         ozf.writestr(zi_apps, "".join("\t".join(r) + "\n" for r in app_rows), compress_type=zipfile.ZIP_DEFLATED)
+
+        zi_needs = zipfile.ZipInfo("features/needs.tsv")
+        zi_needs.external_attr = (0o100000 | 0o644) << 16
+        ozf.writestr(zi_needs, "".join("\t".join(r) + "\n" for r in need_rows), compress_type=zipfile.ZIP_DEFLATED)
 
         # system/ files go under payload/; a36ff links the enabled ones into system/
         def packed(rel_path):
