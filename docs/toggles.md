@@ -38,8 +38,27 @@ Nothing reboots by itself.
 
 - **Apps that stock does not have** (AI Core, MediaSearch, Semantic Search Core, Interpreter, HW Resource Share): Android deletes a system app's data when the app is missing at boot. This is Android's own behavior and also happens at every cold reboot; see [Known Issues](known-issues.md), section 8.
 - **Smart Suggestions:** disabled for user 0 before the folder is swapped, because the older stock version can crash if it comes back enabled. Stock ships it disabled.
-- **Photo Editor and OfflineLanguageModel:** stay installed in `/data`. Remove them yourself if you want.
+- **Photo Editor:** goes back to the stock version after the soft reboot.
+- **OfflineLanguageModel:** is uninstalled after the soft reboot, together with its data.
 - **Live blur:** its `system.prop` values stay in memory until a cold reboot.
+
+## Apps in `/data`
+
+`photo_assist` and `offline_llm` each have an app that lives in `/data`. `build.sh` writes the list to `features/apps.tsv` from `manifest.json`.
+
+- **Install:** `boot-completed.sh` installs the app after the soft reboot if the feature is on and the app is missing or older. Photo Editor is in the zip. The language model is 3.13 GB, so the module looks for it in the phone's Download folder under any file name, and checks its size and SHA-256 before installing. After that the file in Download can be deleted.
+- **Buttons:** the module screen shows **Get the APK** (opens an APKMirror search for the exact version) when the file is missing, and **Install now** when it is there. The command is `a36ff install offline_llm`.
+- **Remove:** happens only when you switch the feature off, once, after the next soft reboot. Switching it back on before the reboot cancels it. An app you later install by hand is left alone.
+
+## Setting up after a factory reset
+
+Before the reset, keep these on your PC: the module zip, the `OfflineLanguageModel` APK, and the DFRoot, KernelSU Manager and mount module files.
+
+1. Copy the module zip and the `OfflineLanguageModel` APK to the phone's Download folder.
+2. Run DFRoot, install the mount module in KernelSU Manager, and flash the module zip. Everything is on by default.
+3. Soft reboot. The two apps install by themselves; the language model can take a few minutes. Progress is in `/data/local/tmp/a36flagship.log`.
+4. In KernelSU Manager > Superuser, turn **Umount modules** off for the apps listed on the module screen. The module cannot do this step, because KernelSU has no command for it.
+5. Switch off what you do not want on the module screen, tap **Apply**, and soft reboot.
 
 ## Phone test order
 

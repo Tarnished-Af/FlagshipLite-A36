@@ -3,7 +3,11 @@
 #
 # Nothing is mounted or unmounted here. "apply" rebuilds the module's own
 # system/ folder and system.prop on disk; they take effect at the next soft
-# reboot, which the user starts. It never touches another app's data.
+# reboot, which the user starts.
+#
+# Two features also have an app in /data (features/apps.tsv). It is installed
+# when the feature is on. When the user turns the feature off, it goes back to
+# the stock version, or is uninstalled if stock has none.
 
 # Use KernelSU's own BusyBox so behaviour does not depend on the calling shell.
 if [ -z "${A36FF_SHELL:-}" ] && [ -x /data/adb/ksu/bin/busybox ]; then
@@ -18,6 +22,7 @@ MOD=${SELF_DIR%/bin}
 CONF_DIR=${A36FF_CONF_DIR:-/data/adb/a36flagship}
 CONF=$CONF_DIR/features.conf
 SYSROOT=${A36FF_SYSROOT:-}
+DOWNLOADS=${A36FF_DOWNLOADS:-/data/media/0/Download}
 SS_PKG=com.samsung.android.smartsuggestions
 
 # An update waiting for a reboot will replace this copy, so work on that one.
@@ -166,6 +171,104 @@ disable_smartsuggestions() {
   sync
 }
 
+# --- Apps in /data ---------------------------------------------------------
+
+# Sets A_PKG A_CODE A_NAME A_FILE A_SIZE A_SHA for a feature; fails if it has no app.
+app_of() {
+  _line=$(awk -F '\t' -v f="$1" '$1 == f { print; exit }' "$MOD/features/apps.tsv" 2>/dev/null)
+  [ -n "$_line" ] || return 1
+  IFS="$TAB" read -r _x A_PKG A_CODE A_NAME A_FILE A_SIZE A_SHA <<LINE
+$_line
+LINE
+  [ -n "$A_PKG" ] && [ -n "$A_SHA" ]
+}
+
+installed_code() {
+  dumpsys package "$1" 2>/dev/null | sed -n 's/.*versionCode=\([0-9][0-9]*\).*/\1/p' | head -n 1
+}
+app_ready() { _c=$(installed_code "$A_PKG"); [ -n "$_c" ] && [ "$_c" -ge "$A_CODE" ]; }
+
+# Print the path of a file with the right size: bundled first, then Downloads
+# under any name, because browsers rename files.
+app_file() {
+  if [ -f "$MOD/assets/apks/$A_FILE" ]; then echo "$MOD/assets/apks/$A_FILE"; return 0; fi
+  find "$DOWNLOADS" -maxdepth 1 -type f -name '*.apk' -size "${A_SIZE}c" 2>/dev/null | head -n 1 | grep .
+}
+
+app_state() {
+  if app_ready; then echo installed
+  elif [ -n "$(app_file)" ]; then echo found
+  else echo missing
+  fi
+}
+
+# Needs app_of first. Never downgrades.
+install_app() {
+  app_ready && return 0
+  _apk=$(app_file) || { echo "$A_NAME is not installed. Put its APK in Download, then tap Install."; return 1; }
+  case "$_apk" in
+    "$MOD"/*) ;;
+    *) _sum=$(sha256sum "$_apk" | cut -d ' ' -f 1)
+       [ "$_sum" = "$A_SHA" ] || { echo "$A_NAME: ${_apk##*/} is damaged or a different build."; return 1; } ;;
+  esac
+  _free=$(df -k "${A36FF_DATA:-/data}" | awk 'END { print $(NF - 2) }')
+  if [ "$_free" -lt $((A_SIZE / 1024 + 1048576)) ]; then
+    echo "$A_NAME needs more free storage: $((A_SIZE / 1048576 + 1024)) MB."; return 1
+  fi
+  # Some builds refuse a file from another process, so fall back to a pipe.
+  _msg=$(pm install -r -S "$A_SIZE" < "$_apk" 2>&1) \
+    || _msg=$(cat "$_apk" | pm install -r -S "$A_SIZE" 2>&1) \
+    || { echo "$A_NAME could not be installed: $_msg"; return 1; }
+  echo "Installed $A_NAME."
+}
+
+remove_app() {
+  _c=$(installed_code "$A_PKG")
+  [ -n "$_c" ] || return 0
+  if pm list packages -s "$A_PKG" 2>/dev/null | grep -Fxq "package:$A_PKG"; then
+    pm uninstall-system-updates "$A_PKG" >/dev/null 2>&1 \
+      && echo "$A_NAME is back to its stock version." || { echo "$A_NAME could not be reverted."; return 1; }
+  else
+    pm uninstall "$A_PKG" >/dev/null 2>&1 \
+      && echo "Uninstalled $A_NAME." || { echo "$A_NAME could not be uninstalled."; return 1; }
+  fi
+}
+
+# After a boot: finish removals the user asked for, then install what is missing.
+cmd_apps() {
+  _keep=""
+  for _f in $(read_state .remove); do
+    applied_on "$_f" && continue
+    app_of "$_f" || continue
+    remove_app || _keep="$_keep$_f "
+  done
+  if [ -n "$_keep" ]; then printf '%s' "$_keep" > "$MOD/.remove"; else rm -f "$MOD/.remove"; fi
+  _rc=0
+  for _f in $(read_state .applied); do
+    app_of "$_f" || continue
+    install_app || _rc=1
+  done
+  return "$_rc"
+}
+
+cmd_install() {
+  app_of "$1" || abort "$1 has no separate app"
+  applied_on "$1" || abort "turn $1 on first"
+  install_app
+}
+
+# Remember which apps to remove: only features the user just switched off, so
+# an app they install by hand later is left alone.
+plan_removals() {
+  _plan=""
+  for _f in $FEATURES; do
+    has "$1" "$_f" && continue
+    app_of "$_f" || continue
+    if has "$2" "$_f" || has "$(read_state .remove)" "$_f"; then _plan="$_plan$_f "; fi
+  done
+  if [ -n "$_plan" ]; then printf '%s' "$_plan" > "$MOD/.remove"; else rm -f "$MOD/.remove"; fi
+}
+
 cmd_apply() {
   [ -f "$MOD/base/floating_feature.xml" ] || abort "missing base/floating_feature.xml; flash the module again"
   take_lock
@@ -203,7 +306,9 @@ cmd_apply() {
     abort "cannot install the new system folder; the previous one was restored"
   fi
   mv "$BUILD/system.prop" "$MOD/system.prop" || abort "cannot install system.prop; run apply again"
+  _was=$(read_state .applied)
   printf '%s' "$_want" > "$MOD/.applied"
+  plan_removals "$_want" "$_was"
   mv "$_new" "$CONF" || abort "cannot save $CONF"
   sync
 
@@ -255,6 +360,9 @@ cmd_json() {
     for _k in title description risk note umount recommends; do
       printf ',"%s":"%s"' "$_k" "$(prop "$_f" "$_k")"
     done
+    if app_of "$_f"; then
+      printf ',"app":{"name":"%s","state":"%s","url":"%s"}' "$A_NAME" "$(app_state)" "$(prop "$_f" url)"
+    fi
     printf '}'
     _sep=,
   done
@@ -292,6 +400,7 @@ Usage: a36ff <command>
   on <name>...             turn features on
   off <name>...            turn features off
   apply [name=on|off]...   change several at once, or rebuild with no changes
+  install <name>           install the feature's app from the module or Download
   umount                   list the apps that need Umount modules OFF
   check                    compare the running system with your choices
   json                     state for the module screen
@@ -325,7 +434,9 @@ case "$CMD" in
   umount) cmd_umount ;;
   json) cmd_json ;;
   check) cmd_check ;;
+  install) cmd_install "${1:-}" ;;
   # Internal, called by boot-completed.sh.
+  apps) cmd_apps ;;
   booted) cp "$MOD/.applied" "$MOD/.booted" && prune_old ;;
   enabled) applied_on "${1:-}" ;;
   help|-h|--help) usage ;;

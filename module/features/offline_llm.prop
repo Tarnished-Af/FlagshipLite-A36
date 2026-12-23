@@ -2,4 +2,5 @@ order=90
 title=Offline language model
 description=Flags that let apps use the on-device model.
 risk=medium
-note=Needs the separate 3.1 GB OfflineLanguageModel app. Turning this off does not uninstall it.
+url=https://www.apkmirror.com/?post_type=app_release&searchtype=apk&s=com.samsung.android.offline.languagemodel+4.0.01.19
+note=Uses a separate 3.1 GB app. Turning this off uninstalls it.

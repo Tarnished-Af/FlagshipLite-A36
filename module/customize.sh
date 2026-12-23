@@ -24,7 +24,9 @@ rm -f "$MODPATH/base/reset.tsv"
 
 # Carry over what is applied now, so features you turned off stay off cleanly.
 _live="/data/adb/modules/${MODPATH##*/}"
-[ -f "$_live/.applied" ] && cp "$_live/.applied" "$MODPATH/.applied"
+for _s in .applied .remove; do
+  [ -f "$_live/$_s" ] && cp "$_live/$_s" "$MODPATH/$_s"
+done
 
 ui_print "- Building your feature set..."
 sh "$MODPATH/bin/a36ff" apply 2>&1 | while IFS= read -r _l; do ui_print "  $_l"; done

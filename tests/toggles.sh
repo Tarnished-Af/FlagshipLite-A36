@@ -120,16 +120,21 @@ echo "pm \$*" >> "$CALLS"
 S=\$(cat "$R/ss")
 case "\$*" in
   "list packages -d"*) [ "\$S" = disabled ] && echo package:com.samsung.android.smartsuggestions ;;
+  "list packages -s com.samsung.android.offline"*) ;;
+  "list packages -s"*) echo "package:\$4" ;;
+  "install "*) N=\$(wc -c | tr -d ' '); [ "\$N" = "\$4" ] || exit 1; echo "\$N" > "$R/app-size" ;;
   "list packages"*) echo package:com.samsung.android.smartsuggestions ;;
   disable-user*) [ "\$S" = stuck ] && exit 1; echo disabled > "$R/ss" ;;
 esac
 exit 0
 T
   printf '#!/bin/sh\necho "am $*" >> "%s"\n' "$CALLS" > "$R/bin/am"
-  chmod +x "$R/bin/pm" "$R/bin/am"
+  printf '#!/bin/sh\necho "    versionCode=$(cat "%s/code-$2" 2>/dev/null) minSdk=33"\n' "$R" > "$R/bin/dumpsys"
+  chmod +x "$R/bin/pm" "$R/bin/am" "$R/bin/dumpsys"
+  mkdir -p "$R/dl"
   ff() {
     PATH="$R/bin:$PATH" A36FF_SHELL=1 A36FF_NO_LABEL=1 A36FF_FLUSH_WAIT=0 A36FF_BOOT_ID="$R/boot" \
-      A36FF_CONF_DIR="$R/conf" A36FF_SYSROOT="$R/sys" $SH "$M/bin/a36ff" "$@"
+      A36FF_CONF_DIR="$R/conf" A36FF_SYSROOT="$R/sys" A36FF_DOWNLOADS="$R/dl" A36FF_DATA="$R" $SH "$M/bin/a36ff" "$@"
   }
   check() { python3 "$W/compare.py" "$W" "$M" "$@"; }
 
@@ -202,10 +207,38 @@ P
   grep -q 'LEFTOVER system/lib64/libgui.so' "$R/c" || die "$NAME: check"
   ok "$NAME: check finds files that should not be there"
 
+  # Apps in /data. The model is not bundled, so it must come from Download.
+  PE=com.sec.android.mimage.photoretouching; LM=com.samsung.android.offline.languagemodel
+  # shellcheck disable=SC2086
+  ff on $ALL >/dev/null; rm -f "$M/.remove"; mv "$CALLS" "$CALLS.apps"; : > "$CALLS"
+  if ff apps > "$R/a"; then die "$NAME: missing model not reported"; fi
+  grep -q '^Installed PhotoEditor' "$R/a" && grep -q '^OfflineLanguageModel.*is not installed' "$R/a" || die "$NAME: apps"
+  LMF=$(ls "$W"/out/OfflineLanguageModel*.apk)
+  tr 'a-z' 'b-za' < "$LMF" > "$R/dl/bad.apk"
+  if ff install offline_llm > "$R/a"; then die "$NAME: installed a damaged file"; fi
+  grep -q 'damaged' "$R/a" || die "$NAME: damaged file message"
+  rm "$R/dl/bad.apk"; cp "$LMF" "$R/dl/renamed (1).apk"
+  ff install offline_llm | grep -q '^Installed OfflineLanguageModel' || die "$NAME: install from Download"
+  [ "$(cat "$R/app-size")" = "$(wc -c < "$LMF" | tr -d ' ')" ] || die "$NAME: wrong file installed"
+  echo 390916100 > "$R/code-$PE"; echo 400119000 > "$R/code-$LM"; : > "$CALLS"
+  ff apps; grep -q '^pm install' "$CALLS" && die "$NAME: reinstalled a current app"
+  ok "$NAME: apps install once, by size and checksum, under any file name"
+
+  ff off photo_assist offline_llm >/dev/null
+  grep -q '^pm uninstall' "$CALLS" && die "$NAME: removed an app before the reboot"
+  ff on photo_assist >/dev/null; ff apps >/dev/null
+  grep '^pm uninstall' "$CALLS" > "$R/a" || true
+  echo "pm uninstall $LM" | cmp - "$R/a" || die "$NAME: wrong removal"
+  : > "$CALLS"; ff apps; grep -q '^pm uninstall' "$CALLS" && die "$NAME: removed an app twice"
+  ff off photo_assist >/dev/null; ff apps >/dev/null
+  grep -Fxq "pm uninstall-system-updates $PE" "$CALLS" || die "$NAME: Photo Editor not reverted"
+  ok "$NAME: turning a feature off removes only its own app, after the reboot, once"
+  mv "$CALLS.apps" "$CALLS"
+
   if grep -Ev '^(am force-stop|pm (list packages|disable-user --user 0)) ?.*com.samsung.android.smartsuggestions$' "$CALLS"; then
     die "$NAME: unexpected package command"
   fi
-  ok "$NAME: no other app is touched"
+  ok "$NAME: switching features runs no other package command"
 }
 
 suite sh sh
