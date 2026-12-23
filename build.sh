@@ -233,6 +233,15 @@ def read_tsv(name):
         return [line.rstrip("\n").split("\t") for line in fh][1:]
 
 
+# Apps that go to /data: feature, package, versionCode, name, file, size, sha256.
+app_rows = []
+for _e in apks_spec:
+    _p = _e.get("module_path") or _e["path"]
+    if not _p.startswith("system/"):
+        _file = os.path.basename(_p)
+        _name = f"{_file.split('_')[0]} {_e['versionName']}"
+        app_rows.append([_e["feature"], _e["package"], str(_e["versionCode"]), _name, _file, str(_e["size"]), _e["sha256"].lower()])
+
 flag_rows = read_tsv("feature_flags.tsv")
 if [r[0] for r in flag_rows] != [r[0] for r in read_tsv("floating_feature.patch.tsv")]:
     sys.stderr.write("ERROR: feature_flags.tsv and floating_feature.patch.tsv list different keys\n")
@@ -694,6 +703,10 @@ try:
             "".join(f"{p}\t{feature_of[p]}\n" for p in sorted(feature_of)),
             compress_type=zipfile.ZIP_DEFLATED,
         )
+
+        zi_apps = zipfile.ZipInfo("features/apps.tsv")
+        zi_apps.external_attr = (0o100000 | 0o644) << 16
+        ozf.writestr(zi_apps, "".join("\t".join(r) + "\n" for r in app_rows), compress_type=zipfile.ZIP_DEFLATED)
 
         # system/ files go under payload/; a36ff links the enabled ones into system/
         def packed(rel_path):

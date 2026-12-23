@@ -35,27 +35,8 @@ if enabled now_brief && pm list packages -d --user 0 "$SS_PKG" 2>/dev/null | gre
   fi
 fi
 
-# Install the bundled /data/app APK (PhotoEditor) on fresh/factory-reset installs (never downgrades).
-# The OfflineLanguageModel APK is no longer bundled; it is a separate release file the user installs once.
-ensure_apk() {
-  PKG="$1"
-  TARGET_VER="$2"
-  APK="$MODDIR/assets/apks/$3"
-  [ -f "$APK" ] || return 0
-  CUR_VER=$(dumpsys package "$PKG" 2>/dev/null | sed -n 's/.*versionCode=\([0-9][0-9]*\).*/\1/p' | head -n 1)
-  if [ -z "$CUR_VER" ] || [ "$CUR_VER" -lt "$TARGET_VER" ] 2>/dev/null; then
-    SIZE=$(wc -c < "$APK" 2>/dev/null | tr -d ' ')
-    if [ -n "$SIZE" ] && [ "$SIZE" -gt 0 ] 2>/dev/null; then
-      if pm install -r -S "$SIZE" < "$APK" >/dev/null 2>&1; then
-        note "Installed $3"
-      else
-        note "Failed to install $3"
-      fi
-    fi
-  fi
-}
-
-enabled photo_assist && ensure_apk "com.sec.android.mimage.photoretouching" "390916100" "PhotoEditor_3.9.09.16.apk"
+# Install or remove the apps that live in /data, to match the chosen features.
+sh "$MODDIR/bin/a36ff" apps 2>&1 | while IFS= read -r LINE; do note "$LINE"; done
 
 # Grant missing runtime permissions (e.g. after cold-reboot reinstall of overlaid priv-apps).
 grant_if_missing() {

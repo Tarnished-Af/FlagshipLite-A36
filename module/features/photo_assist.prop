@@ -4,4 +4,4 @@ description=The newer Photo Editor and the library its AI edits need.
 risk=medium
 recommends=galaxy_ai_core
 umount=com.sec.android.mimage.photoretouching com.samsung.android.visual.cloudcore
-note=Turning this off does not uninstall the newer Photo Editor. Its AI edits can crash without the library.
+note=Turning this off puts the stock Photo Editor back.

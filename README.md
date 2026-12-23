@@ -85,7 +85,7 @@ All 8 APKs verify under APK Signature Scheme v3 with Samsung signing certificate
 A build produces two files plus a checksum list in the `--out` folder:
 
 - `FlagshipLite-A36-<version>.zip` is the KernelSU module (about 0.7 GB). It bundles `PhotoEditor` (`3.9.09.16`) but not `OfflineLanguageModel`.
-- `OfflineLanguageModel_4.0.01.19.apk` (3.13 GB) is the unchanged APKMirror file, copied next to the zip. It is needed only for offline Interpreter translation. Install it once as a normal app (tap the file, or `adb install OfflineLanguageModel_4.0.01.19.apk`); it then survives cold reboots and does not belong in the module. It is not available from Galaxy Store for the A36 ("This content isn't compatible").
+- `OfflineLanguageModel_4.0.01.19.apk` (3.13 GB) is the unchanged APKMirror file, copied next to the zip. It is needed only for offline Interpreter translation. Put it in the phone's Download folder and the module installs it, or install it yourself (tap the file, or `adb install OfflineLanguageModel_4.0.01.19.apk`). It then survives cold reboots. It is not available from Galaxy Store for the A36 ("This content isn't compatible").
 - `SHA256SUMS` lists the sha256 of both files (`sha256sum -c SHA256SUMS`).
 
 Whether Interpreter text translation works without `OfflineLanguageModel` has **not been tested**.
@@ -130,7 +130,7 @@ su -c "$F off live_blur"
 su -c "$F check"      # after the soft reboot: does the phone match your choices?
 ```
 
-Changes take effect after a **soft reboot**, which you start yourself. Choices are kept in `/data/adb/a36flagship/features.conf` and survive flashing a new version. See [`docs/toggles.md`](docs/toggles.md) for what each feature contains and what turning it off does to app data.
+Changes take effect after a **soft reboot**, which you start yourself. Choices are kept in `/data/adb/a36flagship/features.conf` and survive flashing a new version. Photo Editor and the language model are installed and removed with their features; after a factory reset, follow [these steps](docs/toggles.md#setting-up-after-a-factory-reset). See [`docs/toggles.md`](docs/toggles.md) for what each feature contains and what turning it off does to app data.
 
 ## KernelSU Umount-OFF Package List
 
