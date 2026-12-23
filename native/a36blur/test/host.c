@@ -12,7 +12,17 @@ __attribute__((visibility("default"))) int Java_android_view_SurfaceControl_last
 static int n; void*g(void*tx,void*const*sc,char**v)__asm__("_ZN7android21SurfaceComposerClient11Transaction14setBlurRegionsERKNS_2spINS_14SurfaceControlEEERKNSt3__16vectorINS_10BlurRegionENS7_9allocatorIS9_EEEE");
 void*g(void*tx,void*const*sc,char**v){note(*sc,(v[1]-v[0])/0x90,v[0]);if(n++>3)return tx;long k=(v[1]-v[0])/0x90;printf("tx=%p sc=%p count=%ld cap_ok=%d\n",tx,*sc,k,v[1]==v[2]);for(long i=0;i<k&&i<2;i++){char*b=v[0]+i*0x90;printf(" r=%u",*(uint32_t*)b);for(int o=4;o<0x28;o+=4)printf(" %g",*(float*)(b+o));printf(" |");for(int o=0x28;o<0x48;o+=4)printf(" %d",*(int*)(b+o));printf(" |");for(int o=0x48;o<0x78;o+=4)printf(" %g",*(float*)(b+o));printf(" | %p %p\n",*(void**)(b+0x78),*(void**)(b+0x80));}fflush(stdout);return tx;}
 void*dlopen(const char*p,int f){return(void*)1;}
-void*dlsym(void*l,const char*n){return strcmp(n,"_ZN7android21SurfaceComposerClient11Transaction14setBlurRegionsERKNS_2spINS_14SurfaceControlEEERKNSt3__16vectorINS_10BlurRegionENS7_9allocatorIS9_EEEE")?0:(void*)g;}
+#include <jni.h>
+static void*field(JNIEnv*e,jobject o){jclass c=(*e)->GetObjectClass(e,o);return (*e)->GetDirectBufferAddress(e,(*e)->GetObjectField(e,o,(*e)->GetFieldID(e,c,"pixels","Ljava/nio/ByteBuffer;")));}
+static struct{void*pixels;uint32_t size[3];}hb;static int bitmap_locks,buffer_locks;
+static int bl(JNIEnv*e,jobject b,void**p){bitmap_locks++;*p=field(e,b);return 0;}
+static int bu(JNIEnv*e,jobject b){bitmap_locks--;return 0;}
+static void*fj(JNIEnv*e,jobject b){jclass c=(*e)->GetObjectClass(e,b);const char*n[]={"width","height","stride"};hb.pixels=field(e,b);for(int i=0;i<3;i++)hb.size[i]=(*e)->GetIntField(e,b,(*e)->GetFieldID(e,c,n[i],"I"));return &hb;}
+static void de(const void*b,uint32_t*d){memset(d,0,40);d[0]=hb.size[0];d[1]=hb.size[1];d[2]=1;d[3]=1;d[6]=hb.size[2];}
+static int lo(void*b,uint64_t u,int f,const void*r,void**p){if(b!=&hb||f!=-1||r)abort();buffer_locks++;*p=hb.pixels;return 0;}
+static int un(void*b,int*f){buffer_locks--;return 0;}
+__attribute__((visibility("default"))) int Java_android_view_SurfaceControl_locks(void*e,void*c){return bitmap_locks+buffer_locks;}
+void*dlsym(void*l,const char*n){static const struct{const char*n;void*f;}s[]={{"_ZN7android21SurfaceComposerClient11Transaction14setBlurRegionsERKNS_2spINS_14SurfaceControlEEERKNSt3__16vectorINS_10BlurRegionENS7_9allocatorIS9_EEEE",g},{"AndroidBitmap_lockPixels",bl},{"AndroidBitmap_unlockPixels",bu},{"AHardwareBuffer_fromHardwareBuffer",fj},{"AHardwareBuffer_describe",de},{"AHardwareBuffer_lock",lo},{"AHardwareBuffer_unlock",un}};for(int i=0;i<7;i++)if(!strcmp(n,s[i].n))return s[i].f;return 0;}
 int __system_property_get(const char*n,char*v){if(!strcmp(n,"ro.build.version.incremental")){const char*f=getenv("fw");strcpy(v,f?f:"A366EXXUCDZIF");return strlen(v);}const char*e=getenv(strrchr(n,'.')+1);if(!e)return 0;strcpy(v,e);return strlen(v);}
 __attribute__((visibility("default"))) void Java_android_view_SurfaceControl_behind(void*e,void*c,int on){setenv("behind",on?"1":"0",1);}
 __attribute__((visibility("default"))) int Java_android_view_SurfaceControl_lastRect(void*e,void*c,int i,int side){return ((int*)(last_regions+i*0x90+0x28))[side];}

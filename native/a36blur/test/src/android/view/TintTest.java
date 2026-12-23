@@ -6,7 +6,7 @@ import java.util.List;
 
 /** Checks the layers behind a window; SurfaceControl's stand-ins keep their state here. */
 class TintTest {
-    static class Layer { long parent; int z; float alpha = 1, corner; float[] color = {0, 0, 0}; /* solid black, as on the phone */ Rect crop; }
+    static class Layer { long parent; int z; float alpha = 1, corner; float[] color = {0, 0, 0}; /* solid black, as on the phone */ Rect crop; float x, y; android.hardware.HardwareBuffer buffer; }
     static final java.util.Map<Long, Layer> layers = new java.util.TreeMap<>();
     static long next = 5000;
 
@@ -61,7 +61,7 @@ class TintTest {
     /** Visible tints of a window, lowest first. */
     static List<Layer> tints(long window) {
         List<Layer> l = new ArrayList<>();
-        for (Layer x : layers.values()) if (x.parent == window && x.z != -1000 && x.alpha > 0) l.add(x);
+        for (Layer x : layers.values()) if (x.parent == window && x.z != -1000 && x.z != -1 && x.alpha > 0) l.add(x);
         l.sort((a, b) -> a.z - b.z);
         for (int i = 0; i < l.size(); i++) check(l.get(i).z > -1000 && l.get(i).z < 0, "tint between blur and window");
         return l;

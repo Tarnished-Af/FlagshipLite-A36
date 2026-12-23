@@ -125,6 +125,11 @@ static void read_floats(JNIEnv *env, jobject region, jmethodID getter, const jfi
 #define FX_SURFACE_EFFECT 0x00020000
 #define NO_COLOR_FILL 0x00004000  /* without it a new layer is solid black */
 #define FORMAT_TRANSLUCENT (-3)
+#define FX_SURFACE_BUFFER 0x00040000
+#define FORMAT_RGBA 1
+#define GLOW_LAYER (-1)
+#define GLOW 36              /* percent of white added to the clock digits; measured on the stock preview */
+#define GLOW_ALPHA 0.08f     /* and how much of the blur that hides */
 
 static struct window {
     int layer_id;            /* 0: free */
@@ -133,6 +138,8 @@ static struct window {
     int blur_on_window;
     jlong blur;
     jlong tint[MAX_TINTS];
+    jlong glow;
+    uint64_t glow_key;       /* what the glow layer shows; 0: nothing */
 } windows[MAX_WINDOWS];
 static unsigned clock_ticks;
 static long windows_lock[8];  /* zero is an unlocked pthread mutex */
@@ -141,6 +148,18 @@ static void (*release_surface)(void *);
 static jmethodID s_create, s_layer_id, s_set_layer, s_set_alpha, s_set_color, s_set_crop, s_set_corner, s_set_corners, s_reparent;
 
 struct tint { float gray, alpha; };
+
+struct box { int32_t left, top, right, bottom; };
+
+/* A region with a path, for example the lock screen clock. */
+struct shape {
+    jobject path;
+    struct box bounds;       /* of the path, in its own coordinates */
+    int32_t dx, dy;          /* from there to the window */
+    uint64_t key;            /* changes with the path */
+    float alpha;
+    int lifted;              /* One UI asks to brighten it */
+};
 
 static float clamp(float v, float low, float high) { return v < low ? low : v > high ? high : v; }
 
@@ -198,6 +217,8 @@ static struct window *find_window(JNIEnv *env, jclass sc_class, jlong tx, int la
         let_go(env, sc_class, tx, &w->blur);
         for (int i = 0; i < MAX_TINTS; i++) let_go(env, sc_class, tx, &w->tint[i]);
         w->layer_id = layer_id;
+        let_go(env, sc_class, tx, &w->glow);
+        w->glow_key = 0;
         w->shown = 0;
         w->blur_on_window = 1;  /* not known, so clear it */
     }
@@ -206,11 +227,11 @@ static struct window *find_window(JNIEnv *env, jclass sc_class, jlong tx, int la
 }
 
 /* Creates a layer behind the window unless it exists. */
-static int have_layer(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, jlong *layer, int z) {
+static int have_layer(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, jlong *layer, int z, int format, int flags) {
     if (*layer) return 1;
     jstring name = (*env)->NewStringUTF(env, "a36blur");
     if (name) {
-        *layer = (*env)->CallStaticLongMethod(env, sc_class, s_create, NULL, name, 0, 0, FORMAT_TRANSLUCENT, FX_SURFACE_EFFECT | NO_COLOR_FILL, sc, NULL);
+        *layer = (*env)->CallStaticLongMethod(env, sc_class, s_create, NULL, name, 0, 0, format, flags, sc, NULL);
         (*env)->DeleteLocalRef(env, name);
     }
     if ((*env)->ExceptionCheck(env) || !*layer) {
@@ -240,7 +261,7 @@ static void set_alpha(JNIEnv *env, jclass sc_class, jlong tx, jlong layer, float
 static void show_tint(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct window *w, const struct blur_region *b, struct tint t) {
     if (t.alpha <= 0.01f || w->shown == MAX_TINTS) return;
     jlong *layer = &w->tint[w->shown];
-    if (!have_layer(env, sc_class, tx, sc, layer, BLUR_LAYER + 1 + w->shown)) return;
+    if (!have_layer(env, sc_class, tx, sc, layer, BLUR_LAYER + 1 + w->shown, FORMAT_TRANSLUCENT, FX_SURFACE_EFFECT | NO_COLOR_FILL)) return;
     set_color(env, sc_class, tx, *layer, t.gray);
     set_alpha(env, sc_class, tx, *layer, clamp(t.alpha, 0.0f, 0.9f) * b->alpha);
     (*env)->CallStaticVoidMethod(env, sc_class, s_set_crop, tx, *layer, b->rect[0], b->rect[1], b->rect[2], b->rect[3]);
@@ -259,8 +280,105 @@ static void apply(jlong tx, jlong surface, struct blur_region *r, int count) {
     set_blur_regions((void *)(uintptr_t)tx, &s, &v);
 }
 
+/*
+ * Glow. The clock's curve makes it much brighter, and a gray layer cannot have
+ * the clock's shape. So we draw the shape ourselves into a small picture whose
+ * color is brighter than its transparency allows. Drawn over the blur this
+ * adds light and keeps the color. It also smooths the edges of the boxes.
+ */
+struct buffer_info { uint32_t width, height, layers, format; uint64_t usage; uint32_t stride, reserved0; uint64_t reserved1; };
+
+static int (*bitmap_lock)(JNIEnv *env, jobject bitmap, void **pixels);
+static int (*bitmap_unlock)(JNIEnv *env, jobject bitmap);
+static void *(*buffer_from_java)(JNIEnv *env, jobject buffer);
+static void (*buffer_describe)(const void *buffer, struct buffer_info *info);
+static int (*buffer_lock)(void *buffer, uint64_t usage, int32_t fence, const void *rect, void **pixels);
+static int (*buffer_unlock)(void *buffer, int32_t *fence);
+static jclass c_bitmap, c_canvas, c_paint, c_buffer;
+static jobject alpha_8;
+static jmethodID m_new_bitmap, m_row_bytes, m_recycle, m_new_canvas, m_translate, m_draw_path, m_new_paint, m_new_buffer, m_close_buffer;
+static jmethodID s_set_buffer, s_set_position;
+static int glow_ready, logged_glow;
+
+/* Copies the coverage of the path into pixels of the given brightness (0 to 1). */
+static int fill_buffer(JNIEnv *env, jobject bitmap, int row_bytes, jobject java_buffer, int w, int h, float glow) {
+    void *buffer = buffer_from_java(env, java_buffer);
+    struct buffer_info info = { 0 };
+    unsigned char *from = NULL;
+    uint32_t *to = NULL;
+    if (!buffer || bitmap_lock(env, bitmap, (void **)&from)) return 0;
+    int ok = !buffer_lock(buffer, 0x20 /* CPU_WRITE_RARELY */, -1, NULL, (void **)&to);
+    if (ok) {
+        uint32_t pixel[256];
+        for (int i = 0; i < 256; i++) {
+            uint32_t light = (uint32_t)((float)i * glow + 0.5f);
+            uint32_t alpha = (uint32_t)((float)i * GLOW_ALPHA * glow * 100.0f / GLOW + 0.5f);
+            pixel[i] = light | light << 8 | light << 16 | alpha << 24;
+        }
+        buffer_describe(buffer, &info);
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) to[(uint32_t)y * info.stride + (uint32_t)x] = pixel[from[y * row_bytes + x]];
+        ok = !buffer_unlock(buffer, NULL);
+    }
+    bitmap_unlock(env, bitmap);
+    return ok;
+}
+
+/* Returns a HardwareBuffer with the shape, or NULL. */
+static jobject draw_glow(JNIEnv *env, const struct shape *g, int w, int h, float glow) {
+    jobject bitmap = (*env)->CallStaticObjectMethod(env, c_bitmap, m_new_bitmap, w, h, alpha_8);
+    jobject canvas = bitmap ? (*env)->NewObject(env, c_canvas, m_new_canvas, bitmap) : NULL;
+    jobject paint = canvas ? (*env)->NewObject(env, c_paint, m_new_paint, 1 /* ANTI_ALIAS_FLAG */) : NULL;
+    if (!paint) return NULL;
+    (*env)->CallVoidMethod(env, canvas, m_translate, (jdouble)(1 - g->bounds.left), (jdouble)(1 - g->bounds.top));
+    if (!(*env)->ExceptionCheck(env)) (*env)->CallVoidMethod(env, canvas, m_draw_path, g->path, paint);
+    if ((*env)->ExceptionCheck(env)) return NULL;
+    int row_bytes = (*env)->CallIntMethod(env, bitmap, m_row_bytes);
+    jobject buffer = (*env)->CallStaticObjectMethod(env, c_buffer, m_new_buffer, w, h, FORMAT_RGBA, 1,
+                                                    (jlong)0x920 /* CPU_WRITE_RARELY, GPU_SAMPLED_IMAGE, COMPOSER_OVERLAY */);
+    if ((*env)->ExceptionCheck(env) || !buffer) return NULL;
+    int ok = fill_buffer(env, bitmap, row_bytes, buffer, w, h, glow);
+    (*env)->CallVoidMethod(env, bitmap, m_recycle);
+    if (ok && !(*env)->ExceptionCheck(env)) return buffer;
+    (*env)->ExceptionClear(env);
+    (*env)->CallVoidMethod(env, buffer, m_close_buffer);
+    return NULL;
+}
+
+static void show_glow(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct window *w, const struct shape *g) {
+    int percent = setting("debug.a36blur.glow", GLOW);
+    if (percent > 100) percent = 100;
+    int width = g->bounds.right - g->bounds.left + 2, height = g->bounds.bottom - g->bounds.top + 2;
+    int wanted = glow_ready && g->path && g->lifted && percent > 0 && width <= 2400 && height <= 2400;
+    if (wanted) {
+        uint64_t key = g->key * 101 + (uint64_t)percent + 1;
+        if (key != w->glow_key) {
+            w->glow_key = 0;
+            jobject buffer = draw_glow(env, g, width, height, (float)percent / 100.0f);
+            if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+            if (buffer && have_layer(env, sc_class, tx, sc, &w->glow, GLOW_LAYER, FORMAT_RGBA, FX_SURFACE_BUFFER)) {
+                (*env)->CallStaticVoidMethod(env, sc_class, s_set_buffer, tx, w->glow, buffer, (jlong)0, NULL);
+                if (!(*env)->ExceptionCheck(env)) w->glow_key = key;
+            }
+            if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+            if (buffer) (*env)->CallVoidMethod(env, buffer, m_close_buffer);  /* the transaction has its own reference */
+            if (!w->glow_key) {
+                glow_ready = 0;
+                LOGE("cannot draw the glow; it is off");
+            } else if (!logged_glow) {
+                logged_glow = 1;
+                LOGI("glow: %dx%d, %d%%", width, height, percent);
+            }
+        }
+    }
+    if (!w->glow) return;
+    int shown = wanted && w->glow_key;
+    set_alpha(env, sc_class, tx, w->glow, shown ? g->alpha : 0.0f);
+    if (shown) (*env)->CallStaticVoidMethod(env, sc_class, s_set_position, tx, w->glow, (jdouble)(g->bounds.left - 1 + g->dx), (jdouble)(g->bounds.top - 1 + g->dy));
+}
+
 /* Draws the regions, the first ones ("whole") with their tints. Returns 0 if the window itself has to carry the blur. */
-static int draw_behind(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct blur_region *r, int whole, int count) {
+static int draw_behind(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct blur_region *r, int whole, int count, const struct shape *shape) {
     float backgrounds = (float)setting("debug.a36blur.tint", 100) / 100.0f;
     float cards = (float)setting("debug.a36blur.cards", CARDS) / 100.0f;
     float white = (float)setting("debug.a36blur.keys", KEYS_WHITE) / 100.0f;
@@ -268,7 +386,7 @@ static int draw_behind(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct 
 
     int id = (*env)->CallStaticIntMethod(env, sc_class, s_layer_id, sc);
     if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); return 0; }
-    if (id <= 0 || (*env)->PushLocalFrame(env, 16)) return 0;
+    if (id <= 0 || (*env)->PushLocalFrame(env, 32)) return 0;
 
     pthread_mutex_lock(windows_lock);
     int done = 0;
@@ -276,7 +394,7 @@ static int draw_behind(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct 
     if (w) {
         int before = w->shown;
         w->shown = 0;
-        if (behind && have_layer(env, sc_class, tx, sc, &w->blur, BLUR_LAYER)) {
+        if (behind && have_layer(env, sc_class, tx, sc, &w->blur, BLUR_LAYER, FORMAT_TRANSLUCENT, FX_SURFACE_EFFECT | NO_COLOR_FILL)) {
             int keypad = 0;
             for (int i = 1; i < whole && !keypad; i++) keypad = is_key(r, i);
             if (keypad && !logged_keys) { logged_keys = 1; LOGI("PIN pad: %d regions", whole); }
@@ -297,6 +415,7 @@ static int draw_behind(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct 
                 show_tint(env, sc_class, tx, sc, w, &r[i], t);
             }
             apply(tx, w->blur, r, count);
+            show_glow(env, sc_class, tx, sc, w, shape);
             set_color(env, sc_class, tx, w->blur, -1.0f);  /* no fill */
             set_alpha(env, sc_class, tx, w->blur, count > 0 ? 1.0f : 0.0f);
             if (w->blur_on_window) apply(tx, sc, NULL, 0);
@@ -308,6 +427,7 @@ static int draw_behind(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct 
                 apply(tx, w->blur, NULL, 0);
                 set_alpha(env, sc_class, tx, w->blur, 0.0f);
             }
+            if (w->glow) set_alpha(env, sc_class, tx, w->glow, 0.0f);
             w->blur_on_window = 1;
         }
         for (int i = w->shown; i < before; i++)
@@ -325,11 +445,10 @@ static int draw_behind(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct 
  * the shape is cut into boxes, which it can draw.
  */
 #define MAX_SPANS 6000
-#define MAX_BOXES 400        /* each box is one more thing to draw */
+#define MAX_BOXES 500        /* each box is one more thing to draw */
 #define MAX_TOLERANCE 8      /* pixels an edge may be off to save boxes */
 #define FAR 16000
 
-struct box { int32_t left, top, right, bottom; };
 struct strip { int32_t top, bottom, left[2], right[2]; };  /* edges: lowest and highest */
 
 static jclass c_region, c_iterator, c_rect;
@@ -366,7 +485,7 @@ static int join_spans(const struct box *in, int n, int tolerance, struct strip *
 }
 
 /* Writes at most max boxes that make up the path to out, as copies of the region. Returns their number, 0 if it cannot. */
-static int cut_shape(JNIEnv *env, jobject path, const struct blur_region *region, struct blur_region *out, int max) {
+static int cut_shape(JNIEnv *env, jobject path, const struct blur_region *region, struct blur_region *out, int max, struct shape *g) {
     jobject clip = (*env)->NewObject(env, c_region, m_new_region_box, -FAR, -FAR, FAR, FAR);
     jobject shape = clip ? (*env)->NewObject(env, c_region, m_new_region) : NULL;
     if (!shape || !(*env)->CallBooleanMethod(env, shape, m_set_path, path, clip)) return 0;
@@ -381,6 +500,7 @@ static int cut_shape(JNIEnv *env, jobject path, const struct blur_region *region
         for (int i = 0; i < 4; i++) v[i] = (*env)->GetIntField(env, rect, f_rect[i]);
         struct box *b = &spans[n++];
         *b = (struct box){ v[0], v[1], v[2], v[3] };
+        for (int i = 0; i < 4; i++) g->key = (g->key ^ (uint32_t)v[i]) * 1099511628211u;
         if (b->left < all.left) all.left = b->left;
         if (b->top < all.top) all.top = b->top;
         if (b->right > all.right) all.right = b->right;
@@ -407,6 +527,9 @@ static int cut_shape(JNIEnv *env, jobject path, const struct blur_region *region
         out[i].rect[2] = dx + (s->right[0] + s->right[1]) / 2;
         out[i].rect[3] = dy + s->bottom;
     }
+    g->bounds = all;
+    g->dx = dx;
+    g->dy = dy;
     free(strips);
     free(spans);
     return count > 0 ? count : 0;
@@ -415,6 +538,38 @@ static int cut_shape(JNIEnv *env, jobject path, const struct blur_region *region
 static jclass keep_class(JNIEnv *env, const char *name) {
     jclass c = (*env)->FindClass(env, name);
     return c ? (*env)->NewGlobalRef(env, c) : NULL;
+}
+
+static int setup_glow(JNIEnv *env, jclass sc_class) {
+    void *graphics = dlopen("libjnigraphics.so", 2), *android = dlopen("libandroid.so", 2), *window = dlopen("libnativewindow.so", 2);
+    if (!graphics || !android || !window) return 0;
+    *(void **)&bitmap_lock = dlsym(graphics, "AndroidBitmap_lockPixels");
+    *(void **)&bitmap_unlock = dlsym(graphics, "AndroidBitmap_unlockPixels");
+    *(void **)&buffer_from_java = dlsym(android, "AHardwareBuffer_fromHardwareBuffer");
+    *(void **)&buffer_describe = dlsym(window, "AHardwareBuffer_describe");
+    *(void **)&buffer_lock = dlsym(window, "AHardwareBuffer_lock");
+    *(void **)&buffer_unlock = dlsym(window, "AHardwareBuffer_unlock");
+    if (!bitmap_lock || !bitmap_unlock || !buffer_from_java || !buffer_describe || !buffer_lock || !buffer_unlock) return 0;
+
+    jclass config = (*env)->FindClass(env, "android/graphics/Bitmap$Config");
+    jfieldID field = config ? (*env)->GetStaticFieldID(env, config, "ALPHA_8", "Landroid/graphics/Bitmap$Config;") : NULL;
+    jobject value = field ? (*env)->GetStaticObjectField(env, config, field) : NULL;
+    return value && (alpha_8 = (*env)->NewGlobalRef(env, value)) &&
+        (c_bitmap = keep_class(env, "android/graphics/Bitmap")) &&
+        (c_canvas = keep_class(env, "android/graphics/Canvas")) &&
+        (c_paint = keep_class(env, "android/graphics/Paint")) &&
+        (c_buffer = keep_class(env, "android/hardware/HardwareBuffer")) &&
+        (m_new_bitmap = (*env)->GetStaticMethodID(env, c_bitmap, "createBitmap", "(IILandroid/graphics/Bitmap$Config;)Landroid/graphics/Bitmap;")) &&
+        (m_row_bytes = (*env)->GetMethodID(env, c_bitmap, "getRowBytes", "()I")) &&
+        (m_recycle = (*env)->GetMethodID(env, c_bitmap, "recycle", "()V")) &&
+        (m_new_canvas = (*env)->GetMethodID(env, c_canvas, "<init>", "(Landroid/graphics/Bitmap;)V")) &&
+        (m_translate = (*env)->GetMethodID(env, c_canvas, "translate", "(FF)V")) &&
+        (m_draw_path = (*env)->GetMethodID(env, c_canvas, "drawPath", "(Landroid/graphics/Path;Landroid/graphics/Paint;)V")) &&
+        (m_new_paint = (*env)->GetMethodID(env, c_paint, "<init>", "(I)V")) &&
+        (m_new_buffer = (*env)->GetStaticMethodID(env, c_buffer, "create", "(IIIIJ)Landroid/hardware/HardwareBuffer;")) &&
+        (m_close_buffer = (*env)->GetMethodID(env, c_buffer, "close", "()V")) &&
+        (s_set_buffer = (*env)->GetStaticMethodID(env, sc_class, "nativeSetBuffer", "(JJLandroid/hardware/HardwareBuffer;JLjava/util/function/Consumer;)V")) &&
+        (s_set_position = (*env)->GetStaticMethodID(env, sc_class, "nativeSetPosition", "(JJFF)V"));
 }
 
 static int setup_shapes(JNIEnv *env) {
@@ -439,8 +594,10 @@ static void set_regions(JNIEnv *env, jclass clazz, jlong tx, jlong sc, jobjectAr
     int max_boxes = shapes_ready ? setting("debug.a36blur.shape", MAX_BOXES) : 0;  /* 0: off */
     if (max_boxes > MAX_BOXES) max_boxes = MAX_BOXES;
     struct blur_region *shape = NULL;
+    struct shape glow = { .key = 14695981039346656037u };
     for (jsize i = 0; i < n; i++) {
         if ((*env)->PushLocalFrame(env, 16)) break;
+        jobject keep = NULL;
         jobject o = (*env)->GetObjectArrayElement(env, regions, i);
         if (o) {
             struct blur_region *b = &r[used];
@@ -466,13 +623,17 @@ static void set_regions(JNIEnv *env, jclass clazz, jlong tx, jlong sc, jobjectAr
                 used++;
             } else if (!boxes && max_boxes > 0 && (shape = calloc(MAX_BOXES, sizeof(*shape)))) {
                 report(b, i, n);
-                boxes = cut_shape(env, path, b, shape, max_boxes);
+                boxes = cut_shape(env, path, b, shape, max_boxes, &glow);
                 if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); boxes = 0; }
                 /* No blur looks better than a blurred rectangle. */
                 if (!boxes) { free(shape); shape = NULL; }
+                else keep = path;
+                glow.alpha = b->alpha;
+                glow.lifted = b->curve[1] - b->curve[0] > 25.0f;
             }
         }
-        (*env)->PopLocalFrame(env, NULL);
+        keep = (*env)->PopLocalFrame(env, keep);
+        if (keep) glow.path = keep;
         if ((*env)->ExceptionCheck(env)) { free(shape); free(r); return; }
     }
     int whole = used;  /* the boxes come after the ordinary regions */
@@ -500,7 +661,8 @@ static void set_regions(JNIEnv *env, jclass clazz, jlong tx, jlong sc, jobjectAr
             r[i].curve[2] = r[i].curve[3] = 255.0f;
         }
     }
-    if (!layers_ready || !draw_behind(env, clazz, tx, sc, r, whole, used)) apply(tx, sc, r, used);
+    if (!layers_ready || !draw_behind(env, clazz, tx, sc, r, whole, used, &glow)) apply(tx, sc, r, used);
+    if (glow.path) (*env)->DeleteLocalRef(env, glow.path);
     free(r);
 }
 
@@ -579,6 +741,11 @@ static int setup(JNIEnv *env) {
     if (!layers_ready) {
         (*env)->ExceptionClear(env);
         LOGE("no access to surface functions; tint is off");
+    }
+    glow_ready = shapes_ready && layers_ready && setup_glow(env, c);
+    if (!glow_ready) {
+        (*env)->ExceptionClear(env);
+        LOGE("no access to pictures; glow is off");
     }
     return 1;
 }

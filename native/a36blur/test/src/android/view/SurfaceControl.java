@@ -1,8 +1,11 @@
 package android.view; public class SurfaceControl{static native void nativeSetBlurRegionsEx(long a,long b,SemBlurRegionData[] r);static native void nativeSetBackgroundBlurColorCurve(long a,long b,float[] c);static native void nativeSetBlurClamp(long a,long b,boolean c);
 
-static long nativeCreate(SurfaceSession s,String n,int w,int h,int f,int flags,long parent,android.os.Parcel p){if((flags&~0x4000)!=0x20000||f!=-3)throw new AssertionError();TintTest.Layer l=new TintTest.Layer();l.parent=parent;if((flags&0x4000)!=0)l.color=new float[]{-1,-1,-1};long id=TintTest.next++;TintTest.layers.put(id,l);return id;}
+static long nativeCreate(SurfaceSession s,String n,int w,int h,int f,int flags,long parent,android.os.Parcel p){if(flags!=0x40000||f!=1)if((flags&~0x4000)!=0x20000||f!=-3)throw new AssertionError();TintTest.Layer l=new TintTest.Layer();l.parent=parent;if((flags&0x4000)!=0||flags==0x40000)l.color=new float[]{-1,-1,-1};long id=TintTest.next++;TintTest.layers.put(id,l);return id;}
 static native long nativeGetNativeSurfaceControlFinalizer();
-static native void behind(int on);static native int released();static native int lastRect(int i,int side);static native int blurCount(long sc);static native int lastRadius(long sc);
+static native void behind(int on);static native int released();static native int locks();
+static void nativeSetBuffer(long t,long s,android.hardware.HardwareBuffer b,long f,java.util.function.Consumer<Object> c){if(f!=0||c!=null)throw new AssertionError();TintTest.layers.get(s).buffer=b;}
+static void nativeSetPosition(long t,long s,float x,float y){TintTest.layers.get(s).x=x;TintTest.layers.get(s).y=y;}
+static native int lastRect(int i,int side);static native int blurCount(long sc);static native int lastRadius(long sc);
 static int nativeGetLayerId(long sc){return (int)sc;}
 static void nativeSetLayer(long t,long s,int z){TintTest.layers.get(s).z=z;}
 static void nativeSetAlpha(long t,long s,float a){TintTest.layers.get(s).alpha=a;}

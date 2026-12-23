@@ -43,6 +43,7 @@
 - **2.0.0-dev4:** PIN pad matches the stock look with the default settings. White notification text is unreadable over a bright video.
 - **2.0.0-dev5: failed, do not use.** Black screen instead of blur, and no wallpaper: the new blur layer kept Android's default solid black fill. Fixed in 2.0.0-dev6.
 - **2.0.0-dev6:** wallpaper and blur are back, and notifications look right over bright content. `debug.a36blur.cards 60` looked most natural and is the default since 2.0.0-dev7.
+- **2.0.0-dev8:** blur follows the clock digits (321 boxes). Turning Animations and Now Brief back on, Photo Assist off and on, and a planned cold reboot with Action passed.
 - **2.0.0-dev:** flash over 1.11.2, and turning Animations, Live blur and Now Brief off, passed.
 
 ## Summary

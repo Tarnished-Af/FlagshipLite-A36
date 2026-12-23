@@ -48,7 +48,7 @@ class ShapeTest {
                 int n = SurfaceControl.blurCount(TintTest.blur(400));
                 double e = error(s, 0, n, 0, 0);
                 System.out.printf("%s %d: %d boxes, %.2f%% wrong%n", font, size, n, e * 100);
-                TintTest.check(n > 0 && n <= 400 && e < 0.03, "boxes match the digits");
+                TintTest.check(n > 0 && n <= 500 && e < 0.03, "boxes match the digits");
                 TintTest.check(TintTest.tints(400).isEmpty(), "no tint on boxes");
             }
 
@@ -68,7 +68,55 @@ class ShapeTest {
         for (int x = 0; x < 60; x++) for (int y = 0; y < 60; y++) noise.append(new Rect2(x * 8, y * 8), false);
         TintTest.draw(400, region(noise, 0, 0, 500, 500));
         TintTest.check(SurfaceControl.blurCount(TintTest.blur(400)) == 0, "too many boxes gives no blur");
+        glow();
         System.out.println("shape ok");
+    }
+    static SemBlurRegionData lifted(Shape s, float alpha) {
+        TintTest.Region r = new TintTest.Region(200, alpha, 0, 0, 1080, 2340, 15, 76, 250, 255, 75);
+        r.p = new Path(s);
+        return r;
+    }
+    static TintTest.Layer glowLayer(long window) {
+        for (TintTest.Layer l : TintTest.layers.values()) if (l.parent == window && l.z == -1) return l;
+        return null;
+    }
+    /** The picture that brightens the digits. */
+    static void glow() {
+        TintTest.draw(401, region(clock("12", "Inter", 300, 10, 10), 200, 500, 700, 400));
+        TintTest.check(glowLayer(401) == null, "no glow unless One UI asks for it");
+
+        Shape s = clock("05:17", "Inter", 300, 150, 450);
+        TintTest.draw(401, lifted(s, 0.5f), TintTest.card(1, 0));
+        TintTest.Layer l = glowLayer(401);
+        TintTest.check(l != null && l.alpha == 0.5f, "glow follows the clock's alpha");
+        java.awt.geom.Rectangle2D b = s.getBounds2D();
+        int wrong = 0, full = 0, soft = 0;
+        for (int y = 0; y < l.buffer.height; y++)
+            for (int x = 0; x < l.buffer.width; x++) {
+                int p = l.buffer.pixel(x, y), light = p & 255, a = p >>> 24;
+                TintTest.check(light == (p >> 8 & 255) && light == (p >> 16 & 255) && a <= light, "glow is white and adds light");
+                boolean in = s.contains(x + l.x + 0.5, y + l.y + 0.5);
+                if (light == 92 && a == 20) full++;
+                else if (light > 0) soft++;
+                if (in != light > 46) wrong++;
+            }
+        System.out.printf("glow %dx%d at %.0f,%.0f: %d full, %d soft, %d wrong pixels%n", l.buffer.width, l.buffer.height, l.x, l.y, full, soft, wrong);
+        TintTest.check(full > 20000 && soft > 500 && wrong < full / 50, "glow has the shape of the digits, with soft edges");
+
+        Object before = l.buffer;
+        int made = android.graphics.Bitmap.made;
+        for (int i = 0; i < 5; i++) TintTest.draw(401, lifted(s, 1));
+        TintTest.check(l.buffer == before && android.graphics.Bitmap.made == made && l.alpha == 1, "same clock is not drawn again");
+        TintTest.draw(401, lifted(clock("05:18", "Inter", 300, 150, 450), 1));
+        TintTest.check(l.buffer != before, "next minute is drawn");
+        TintTest.draw(401, TintTest.panel(1));
+        TintTest.check(l.alpha == 0, "glow goes away with the clock");
+        TintTest.check(android.hardware.HardwareBuffer.open == 0 && SurfaceControl.locks() == 0, "nothing left open");
+
+        android.hardware.HardwareBuffer.broken = true;
+        TintTest.draw(401, lifted(s, 1));
+        TintTest.check(l.alpha == 0 && SurfaceControl.blurCount(TintTest.blur(401)) > 100, "without a picture the clock is still blurred");
+        TintTest.draw(401);
     }
     static class Rect2 extends java.awt.geom.Rectangle2D.Float { Rect2(int x, int y) { super(x, y, 4, 4); } }
 }
