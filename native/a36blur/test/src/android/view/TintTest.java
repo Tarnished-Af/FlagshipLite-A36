@@ -6,7 +6,7 @@ import java.util.List;
 
 /** Checks the layers behind a window; SurfaceControl's stand-ins keep their state here. */
 class TintTest {
-    static class Layer { long parent; int z; float alpha = 1, corner; float[] color; Rect crop; }
+    static class Layer { long parent; int z; float alpha = 1, corner; float[] color = {0, 0, 0}; /* solid black, as on the phone */ Rect crop; }
     static final java.util.Map<Long, Layer> layers = new java.util.TreeMap<>();
     static long next = 5000;
 
@@ -43,7 +43,15 @@ class TintTest {
 
     static void check(boolean ok, String what) { if (!ok) throw new AssertionError(what); }
     static void near(float a, float b, String what) { check(Math.abs(a - b) < 0.005f, what + ": " + a + " instead of " + b); }
-    static void draw(long window, SemBlurRegionData... r) { SurfaceControl.nativeSetBlurRegionsEx(1, window, r); }
+    static void draw(long window, SemBlurRegionData... r) {
+        SurfaceControl.nativeSetBlurRegionsEx(1, window, r);
+        for (Layer l : layers.values()) {
+            if (l.parent != window || l.alpha == 0) continue;
+            check(r.length > 0, "nothing left on screen without blur");
+            check(l.z != -1000 || l.color[0] < 0, "the blur layer has no fill");
+            check(l.color[0] < 0 || l.alpha <= 0.9f, "no layer hides the screen");
+        }
+    }
 
     static long blur(long window) {
         for (java.util.Map.Entry<Long, Layer> e : layers.entrySet())
@@ -100,6 +108,14 @@ class TintTest {
         check(tints(300).size() == 32 && SurfaceControl.blurCount(blur(300)) == 60, "tint limit");
         draw(300, key(1, 0));
         check(tints(300).size() == 1 && tints(300).get(0).color[0] < 1, "a button alone is no PIN pad");
+
+        SurfaceControl.behind(0);
+        draw(300, panel(1), card(1, 0));
+        check(tints(300).isEmpty() && layers.get(blur(300)).alpha == 0, "switched off: layers hidden");
+        check(SurfaceControl.blurCount(300) == 2 && SurfaceControl.blurCount(blur(300)) == 0, "switched off: blur on the window");
+        SurfaceControl.behind(1);
+        draw(300, panel(1), card(1, 0));
+        check(tints(300).size() == 2 && SurfaceControl.blurCount(300) == 0 && SurfaceControl.blurCount(blur(300)) == 2, "switched on again");
 
         for (int i = 0; i < 40; i++) draw(2000 + i, panel(1), card(1, 0));
         int kept = 0;

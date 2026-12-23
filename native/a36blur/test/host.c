@@ -13,3 +13,4 @@ void*g(void*tx,void*const*sc,char**v){note(*sc,(v[1]-v[0])/0x90,v[0]);if(n++>3)r
 void*dlopen(const char*p,int f){return(void*)1;}
 void*dlsym(void*l,const char*n){return strcmp(n,"_ZN7android21SurfaceComposerClient11Transaction14setBlurRegionsERKNS_2spINS_14SurfaceControlEEERKNSt3__16vectorINS_10BlurRegionENS7_9allocatorIS9_EEEE")?0:(void*)g;}
 int __system_property_get(const char*n,char*v){if(!strcmp(n,"ro.build.version.incremental")){const char*f=getenv("fw");strcpy(v,f?f:"A366EXXUCDZIF");return strlen(v);}const char*e=getenv(strrchr(n,'.')+1);if(!e)return 0;strcpy(v,e);return strlen(v);}
+__attribute__((visibility("default"))) void Java_android_view_SurfaceControl_behind(void*e,void*c,int on){setenv("behind",on?"1":"0",1);}

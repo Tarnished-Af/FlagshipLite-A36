@@ -121,6 +121,7 @@ static void read_floats(JNIEnv *env, jobject region, jmethodID getter, const jfi
 #define WIDE_SIDE 600
 #define BLUR_LAYER (-1000)   /* the tints follow it, up to the window at 0 */
 #define FX_SURFACE_EFFECT 0x00020000
+#define NO_COLOR_FILL 0x00004000  /* without it a new layer is solid black */
 #define FORMAT_TRANSLUCENT (-3)
 
 static struct window {
@@ -206,7 +207,7 @@ static int have_layer(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, jlong *l
     if (*layer) return 1;
     jstring name = (*env)->NewStringUTF(env, "a36blur");
     if (name) {
-        *layer = (*env)->CallStaticLongMethod(env, sc_class, s_create, NULL, name, 0, 0, FORMAT_TRANSLUCENT, FX_SURFACE_EFFECT, sc, NULL);
+        *layer = (*env)->CallStaticLongMethod(env, sc_class, s_create, NULL, name, 0, 0, FORMAT_TRANSLUCENT, FX_SURFACE_EFFECT | NO_COLOR_FILL, sc, NULL);
         (*env)->DeleteLocalRef(env, name);
     }
     if ((*env)->ExceptionCheck(env) || !*layer) {
@@ -220,17 +221,25 @@ static int have_layer(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, jlong *l
     return 1;
 }
 
+static void set_color(JNIEnv *env, jclass sc_class, jlong tx, jlong layer, float gray) {
+    jfloatArray color = (*env)->NewFloatArray(env, 3);
+    if (!color) return;
+    float rgb[3] = {gray, gray, gray};
+    (*env)->SetFloatArrayRegion(env, color, 0, 3, rgb);
+    (*env)->CallStaticVoidMethod(env, sc_class, s_set_color, tx, layer, color);
+    (*env)->DeleteLocalRef(env, color);
+}
+
+static void set_alpha(JNIEnv *env, jclass sc_class, jlong tx, jlong layer, float alpha) {
+    (*env)->CallStaticVoidMethod(env, sc_class, s_set_alpha, tx, layer, (jdouble)alpha);
+}
+
 static void show_tint(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct window *w, const struct blur_region *b, struct tint t) {
     if (t.alpha <= 0.01f || w->shown == MAX_TINTS) return;
     jlong *layer = &w->tint[w->shown];
     if (!have_layer(env, sc_class, tx, sc, layer, BLUR_LAYER + 1 + w->shown)) return;
-    jfloatArray color = (*env)->NewFloatArray(env, 3);
-    if (!color) return;
-    float rgb[3] = {t.gray, t.gray, t.gray};
-    (*env)->SetFloatArrayRegion(env, color, 0, 3, rgb);
-    (*env)->CallStaticVoidMethod(env, sc_class, s_set_color, tx, *layer, color);
-    (*env)->DeleteLocalRef(env, color);
-    (*env)->CallStaticVoidMethod(env, sc_class, s_set_alpha, tx, *layer, (jdouble)(clamp(t.alpha, 0.0f, 0.9f) * b->alpha));
+    set_color(env, sc_class, tx, *layer, t.gray);
+    set_alpha(env, sc_class, tx, *layer, clamp(t.alpha, 0.0f, 0.9f) * b->alpha);
     (*env)->CallStaticVoidMethod(env, sc_class, s_set_crop, tx, *layer, b->rect[0], b->rect[1], b->rect[2], b->rect[3]);
     /* Two radii per corner, clockwise. Cards in a group are rounded only at the top or bottom. */
     const float *c = b->corners;
@@ -285,16 +294,21 @@ static int draw_behind(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct 
                 show_tint(env, sc_class, tx, sc, w, &r[i], t);
             }
             apply(tx, w->blur, r, count);
+            set_color(env, sc_class, tx, w->blur, -1.0f);  /* no fill */
+            set_alpha(env, sc_class, tx, w->blur, count > 0 ? 1.0f : 0.0f);
             if (w->blur_on_window) apply(tx, sc, NULL, 0);
             w->blur_on_window = 0;
             done = 1;
             if (!logged_behind) { logged_behind = 1; LOGI("blur drawn behind the window"); }
         } else {
-            if (w->blur) apply(tx, w->blur, NULL, 0);
+            if (w->blur) {
+                apply(tx, w->blur, NULL, 0);
+                set_alpha(env, sc_class, tx, w->blur, 0.0f);
+            }
             w->blur_on_window = 1;
         }
         for (int i = w->shown; i < before; i++)
-            if (w->tint[i]) (*env)->CallStaticVoidMethod(env, sc_class, s_set_alpha, tx, w->tint[i], (jdouble)0);
+            if (w->tint[i]) set_alpha(env, sc_class, tx, w->tint[i], 0.0f);
     }
     pthread_mutex_unlock(windows_lock);
     if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
