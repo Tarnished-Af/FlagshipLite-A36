@@ -1276,25 +1276,88 @@ static jint set_audio_parameters(JNIEnv *env, jclass clazz, jstring value) {
 /*
  * Call Screening uses mode 4 (CALL_SCREEN). The phone's audio HAL connects the
  * call's sound only in mode 2 (IN_CALL), so the caller hears nothing. With the
- * setting on, only the audio server sees mode 2; apps still see mode 4. Off by
- * default, because the microphone may then be open to the caller too.
+ * setting on, only the audio server sees mode 2; apps still see mode 4. That
+ * also connects the microphone, so it is muted until the mode changes: One UI
+ * is not told, and what it asks for meanwhile is done afterwards. Setting: 1 is
+ * on, 2 is on with the microphone open (for tests), 0 is off.
  */
 static int (*set_phone_state)(int state, unsigned uid);
+static int (*mute_microphone)(_Bool on);
+static int (*microphone_muted)(_Bool *on);
+static long mute_lock[8];         /* zero is an unlocked pthread mutex */
+static int screened;              /* we keep the microphone muted */
+static _Bool wanted_mute;         /* what One UI wants */
+
+static jint audio_result(int status) { return status == 0 ? 0 : status == -32 ? 100 : 1; }
+
+static int start_screening(void) {
+    pthread_mutex_lock(mute_lock);
+    if (!screened) {
+        wanted_mute = 0;
+        microphone_muted(&wanted_mute);
+    }
+    int status = mute_microphone(1);
+    if (!status) screened = 1;
+    pthread_mutex_unlock(mute_lock);
+    return status;
+}
+
+static void stop_screening(void) {
+    pthread_mutex_lock(mute_lock);
+    if (screened) {
+        screened = 0;
+        int status = mute_microphone(wanted_mute);
+        LOGI("microphone %s again: %d", wanted_mute ? "muted" : "open", status);
+    }
+    pthread_mutex_unlock(mute_lock);
+}
 
 static jint set_audio_phone_state(JNIEnv *env, jclass clazz, jint state, jint uid) {
     (void)env, (void)clazz;
-    int used = state == 4 && setting("debug.a36blur.screening", 0) ? 2 : state;
+    int screening = state == 4 ? setting("debug.a36blur.screening", 0) : 0, used = state, muted = 0;
+    if (screening > 0) {
+        /* Better a silent greeting than a caller who listens to the room. */
+        muted = screening != 2 ? start_screening() : 0;
+        if (!muted) used = 2;
+        else LOGE("cannot mute the microphone: %d; Call Screening stays silent", muted);
+    }
     int status = set_phone_state(used, (unsigned)uid);
-    LOGI("phone state %d, sent as %d: %d", state, used, status);
-    return status == 0 ? 0 : status == -32 ? 100 : 1;
+    if (used == state) stop_screening();
+    else if (screened) mute_microphone(1);  /* the call's sound is new, so once more */
+    LOGI("phone state %d, sent as %d%s: %d", state, used, screened ? " with the microphone muted" : "", status);
+    return audio_result(status);
+}
+
+static jint set_microphone_mute(JNIEnv *env, jclass clazz, jboolean on) {
+    (void)env, (void)clazz;
+    pthread_mutex_lock(mute_lock);
+    wanted_mute = on != 0;
+    int status = mute_microphone(wanted_mute || screened);
+    pthread_mutex_unlock(mute_lock);
+    return audio_result(status);
+}
+
+static jboolean get_microphone_mute(JNIEnv *env, jclass clazz) {
+    (void)env, (void)clazz;
+    _Bool on = 0;
+    if (screened) on = wanted_mute;
+    else microphone_muted(&on);
+    return on;
 }
 
 static int setup_phone_state(JNIEnv *env) {
-    static const JNINativeMethod method = { "setPhoneState", "(II)I", (void *)set_audio_phone_state };
+    static const JNINativeMethod methods[] = {
+        { "setPhoneState", "(II)I", (void *)set_audio_phone_state },
+        { "muteMicrophone", "(Z)I", (void *)set_microphone_mute },
+        { "isMicrophoneMuted", "()Z", (void *)get_microphone_mute },
+    };
     void *audio = dlopen("libaudioclient.so", 2);
-    if (audio) *(void **)&set_phone_state = dlsym(audio, "_ZN7android11AudioSystem13setPhoneStateE12audio_mode_tj");
-    jclass system = set_phone_state ? (*env)->FindClass(env, "android/media/AudioSystem") : NULL;
-    return system && !(*env)->RegisterNatives(env, system, &method, 1);
+    if (!audio) return 0;
+    *(void **)&set_phone_state = dlsym(audio, "_ZN7android11AudioSystem13setPhoneStateE12audio_mode_tj");
+    *(void **)&mute_microphone = dlsym(audio, "_ZN7android11AudioSystem14muteMicrophoneEb");
+    *(void **)&microphone_muted = dlsym(audio, "_ZN7android11AudioSystem17isMicrophoneMutedEPb");
+    jclass system = set_phone_state && mute_microphone && microphone_muted ? (*env)->FindClass(env, "android/media/AudioSystem") : NULL;
+    return system && !(*env)->RegisterNatives(env, system, methods, 3);
 }
 
 static int setup_audio(JNIEnv *env) {

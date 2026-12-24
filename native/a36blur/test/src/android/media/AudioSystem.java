@@ -4,6 +4,60 @@ public class AudioSystem {
     public static native int setParameters(String keyValuePairs);
     public static native int setPhoneState(int state, int uid);
     public static native int lastState();
+    public static native int muteMicrophone(boolean on);
+    public static native boolean isMicrophoneMuted();
+    public static native int realMute();
+    static native void expectMute(int on, int answer);
+
+    /** What the apps and what the audio server see: mode, microphone. */
+    static void sees(int mode, boolean app, boolean real, String when) {
+        if (lastState() != mode || isMicrophoneMuted() != app || (realMute() != 0) != real)
+            throw new AssertionError(when + ": " + lastState() + " " + isMicrophoneMuted() + " " + realMute());
+    }
+    static void screeningCall() {
+        answer(0);
+        setPhoneState(0, 1000);
+        muteMicrophone(false);
+        screening(1);
+        expectMute(1, 0);
+        setPhoneState(1, 1000);
+        sees(1, false, false, "ringing");
+        setPhoneState(4, 1000);
+        sees(2, false, true, "screening");
+        muteMicrophone(false);
+        sees(2, false, true, "One UI cannot open the microphone meanwhile");
+        setPhoneState(4, 1000);
+        sees(2, false, true, "screening twice");
+        expectMute(0, 0);
+        setPhoneState(2, 1000);
+        sees(2, false, false, "answered");
+        muteMicrophone(true);
+        sees(2, true, true, "muted in a normal call");
+        setPhoneState(0, 1000);
+        sees(0, true, true, "still muted");
+        setPhoneState(4, 1000);
+        setPhoneState(0, 1000);
+        sees(0, true, true, "muted before, muted after");
+        muteMicrophone(false);
+        setPhoneState(4, 1000);
+        muteMicrophone(true);
+        sees(2, true, true, "muted while screening");
+        setPhoneState(2, 1000);
+        sees(2, true, true, "and still after it");
+        muteMicrophone(false);
+        setPhoneState(0, 1000);
+        expectMute(0, -1);
+        setPhoneState(4, 1000);
+        sees(4, false, false, "without a mute the call is not connected");
+        expectMute(0, 0);
+        setPhoneState(0, 1000);
+        screening(2);
+        setPhoneState(4, 1000);
+        sees(2, false, false, "open microphone for tests");
+        setPhoneState(0, 1000);
+        screening(0);
+        System.out.println("screening ok, audio follows");
+    }
     public static native void screening(int on);
     /** What reached the audio server, and what it answers next. */
     public static native String last();
@@ -31,6 +85,7 @@ public class AudioSystem {
         if (setPhoneState(2, 1000) != 100) throw new AssertionError("audio server died");
         answer(-22);
         if (setPhoneState(2, 1000) != 1) throw new AssertionError("phone state failed");
+        screeningCall();
         System.out.println("audio ok");
     }
 }
