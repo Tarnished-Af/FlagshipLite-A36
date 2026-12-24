@@ -48,6 +48,7 @@
 - **2.0.0-dev10:** the light on the clock stayed white; `color` changed nothing.
 - **2.0.0-dev11:** still white with a layered live wallpaper, for which Android has no colors; a fixed color (`rgb`) works.
 - **2.0.0-dev12:** clock in the colors of a layered live wallpaper, purple to orange like the stock preview; the picture took under half a second.
+- **2.0.0-dev12:** PIN buttons look good. The home screen edit look is the same as on S series phones. While the big clock stretches on the lock screen it is invisible until the animation ends.
 - **2.0.0-dev:** flash over 1.11.2, and turning Animations, Live blur and Now Brief off, passed.
 
 ## Summary

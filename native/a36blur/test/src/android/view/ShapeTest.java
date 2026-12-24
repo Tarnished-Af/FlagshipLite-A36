@@ -126,7 +126,18 @@ class ShapeTest {
         TintTest.check(l.alpha == 0, "glow goes away with the clock");
         TintTest.check(android.hardware.HardwareBuffer.open == 0 && SurfaceControl.locks() == 0, "nothing left open");
 
+        java.awt.geom.Path2D noise = new java.awt.geom.Path2D.Float();
+        for (int x = 0; x < 60; x++) for (int y = 0; y < 60; y++) noise.append(new Rect2(200 + x * 8, 500 + y * 8), false);
+        before = l.buffer;
+        TintTest.draw(401, lifted(noise, 0.3f));
+        TintTest.check(l.buffer != before && l.alpha == 0.3f && Math.abs(l.x - 199) < 3 && l.buffer.width < 490, "a shape that needs too many boxes is still drawn");
+        TintTest.check(SurfaceControl.blurCount(TintTest.blur(401)) == 0, "and needs no blur");
+        long start = System.nanoTime();
+        for (int i = 0; i < 40; i++) TintTest.draw(401, lifted(clock("05:17", "Inter", 300, 150, 450 + 5 * i), 1));
+        System.out.printf("moving clock: %.1f ms per frame here%n", (System.nanoTime() - start) / 40e6);
+
         android.hardware.HardwareBuffer.broken = true;
+        TintTest.draw(401, lifted(s, 1));
         TintTest.draw(401, lifted(s, 1));
         TintTest.check(l.alpha == 0 && SurfaceControl.blurCount(TintTest.blur(401)) > 100, "without a picture the clock is still blurred");
         TintTest.draw(401);

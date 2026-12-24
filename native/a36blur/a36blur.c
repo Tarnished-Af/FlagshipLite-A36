@@ -29,6 +29,7 @@ extern int pthread_detach(long thread);
 extern void *dlopen(const char *path, int flags);
 extern void *dlsym(void *lib, const char *name);
 extern int strcmp(const char *a, const char *b);
+extern int strncmp(const char *a, const char *b, size_t n);
 extern int atoi(const char *s);
 extern unsigned long strtoul(const char *s, char **end, int base);
 struct time { long seconds, nanoseconds; };
@@ -666,7 +667,7 @@ static int draw_behind(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct 
 
     pthread_mutex_lock(windows_lock);
     int done = 0;
-    struct window *w = find_window(env, sc_class, tx, id, behind && count > 0);
+    struct window *w = find_window(env, sc_class, tx, id, behind && (count > 0 || shape->path));
     if (w) {
         int before = w->shown;
         w->shown = 0;
@@ -726,7 +727,7 @@ static int draw_behind(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct 
 struct strip { int32_t top, bottom, left[2], right[2]; };  /* edges: lowest and highest */
 
 static jclass c_region, c_iterator, c_rect;
-static jmethodID m_new_region, m_new_region_box, m_set_path, m_new_iterator, m_next, m_new_rect;
+static jmethodID m_approximate, m_new_region, m_new_region_box, m_set_path, m_new_iterator, m_next, m_new_rect;
 static int shapes_ready, logged_shape;
 
 static int near_edge(const int32_t *edge, int32_t v, int tolerance) {
@@ -838,8 +839,46 @@ static int setup_glow(JNIEnv *env, jclass sc_class) {
         (s_set_position = (*env)->GetStaticMethodID(env, sc_class, "nativeSetPosition", "(JJFF)V"));
 }
 
+/* Whether the digits can be drawn in the colors of the wallpaper, which needs no blur under them. */
+static int paints_clock(void) {
+    float color[3];
+    return glow_ready && layers_ready && picture_version && !fixed_color(color) &&
+        setting("debug.a36blur.glow", GLOW) > 0 && setting("debug.a36blur.color", 100) > 0 && setting("debug.a36blur.behind", 1);
+}
+
+/* Finds where the path is, much faster than cut_shape(), because the clock's animation needs it for every frame. */
+static int measure_path(JNIEnv *env, jobject path, const struct blur_region *region, struct shape *g) {
+    jfloatArray points = (*env)->CallObjectMethod(env, path, m_approximate, (jdouble)0.5);
+    jsize n = points && !(*env)->ExceptionCheck(env) ? (*env)->GetArrayLength(env, points) / 3 * 3 : 0;
+    float *p = n > 0 && n < 300000 ? calloc((size_t)n, sizeof(*p)) : NULL;
+    if (!p) return 0;
+    (*env)->GetFloatArrayRegion(env, points, 0, n, p);
+    float low[2] = { FAR, FAR }, high[2] = { -FAR, -FAR };
+    for (int i = 0; i < n; i++) {
+        uint32_t bits;
+        memcpy(&bits, &p[i], sizeof(bits));
+        g->key = (g->key ^ bits) * 1099511628211u;
+        if (i % 3 == 0) continue;  /* how far along the path the point is */
+        int axis = i % 3 - 1;
+        if (p[i] < low[axis]) low[axis] = p[i];
+        if (p[i] > high[axis]) high[axis] = p[i];
+    }
+    free(p);
+    if (!(low[0] >= -FAR && low[1] >= -FAR && high[0] <= FAR && high[1] <= FAR && low[0] < high[0] && low[1] < high[1])) return 0;
+    g->bounds = (struct box){ (int32_t)(low[0] + FAR) - FAR - 1, (int32_t)(low[1] + FAR) - FAR - 1,
+                              (int32_t)(high[0] + FAR) - FAR + 2, (int32_t)(high[1] + FAR) - FAR + 2 };
+    /* A path outside of its rectangle must be relative to it. */
+    const int32_t *area = region->rect;
+    int inside = g->bounds.left >= area[0] - 4 && g->bounds.top >= area[1] - 4 && g->bounds.right <= area[2] + 4 && g->bounds.bottom <= area[3] + 4;
+    g->dx = inside ? 0 : area[0];
+    g->dy = inside ? 0 : area[1];
+    return 1;
+}
+
 static int setup_shapes(JNIEnv *env) {
-    return (c_region = keep_class(env, "android/graphics/Region")) &&
+    jclass path = (*env)->FindClass(env, "android/graphics/Path");
+    return path && (m_approximate = (*env)->GetMethodID(env, path, "approximate", "(F)[F")) &&
+        (c_region = keep_class(env, "android/graphics/Region")) &&
         (c_iterator = keep_class(env, "android/graphics/RegionIterator")) &&
         (c_rect = keep_class(env, "android/graphics/Rect")) &&
         (m_new_region = (*env)->GetMethodID(env, c_region, "<init>", "()V")) &&
@@ -852,6 +891,9 @@ static int setup_shapes(JNIEnv *env) {
 
 static void set_regions(JNIEnv *env, jclass clazz, jlong tx, jlong sc, jobjectArray regions) {
     if (!tx || !sc) return;
+    int trace = setting("debug.a36blur.trace", 0);
+    struct time began = { 0 }, ended = { 0 };
+    if (trace) clock_gettime(1 /* CLOCK_MONOTONIC */, &began);
     jsize n = regions ? (*env)->GetArrayLength(env, regions) : 0;
     struct blur_region *r = n > 0 ? calloc((size_t)n, sizeof(*r)) : NULL;
     if (n > 0 && !r) return;
@@ -889,13 +931,15 @@ static void set_regions(JNIEnv *env, jclass clazz, jlong tx, jlong sc, jobjectAr
                 used++;
             } else if (!boxes && max_boxes > 0 && (shape = calloc(MAX_BOXES, sizeof(*shape)))) {
                 report(b, i, n);
-                boxes = cut_shape(env, path, b, shape, max_boxes, &glow);
+                glow.lifted = b->curve[1] - b->curve[0] > 25.0f;
+                int measured = glow.lifted && paints_clock() && measure_path(env, path, b, &glow);
+                if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); measured = 0; }
+                if (!measured) boxes = cut_shape(env, path, b, shape, max_boxes, &glow);
                 if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); boxes = 0; }
                 /* No blur looks better than a blurred rectangle. */
                 if (!boxes) { free(shape); shape = NULL; }
-                else keep = path;
+                if (boxes || measured) keep = path;
                 glow.alpha = b->alpha;
-                glow.lifted = b->curve[1] - b->curve[0] > 25.0f;
             }
         }
         keep = (*env)->PopLocalFrame(env, keep);
@@ -928,6 +972,13 @@ static void set_regions(JNIEnv *env, jclass clazz, jlong tx, jlong sc, jobjectAr
         }
     }
     if (!layers_ready || !draw_behind(env, clazz, tx, sc, r, whole, used, &glow)) apply(tx, sc, r, used);
+    if (trace) {
+        clock_gettime(1, &ended);
+        LOGI("trace: %d regions, %d boxes, clock %s alpha %.2f at %d,%d to %d,%d; %ld us", (int)n, boxes,
+             !glow.path ? "none" : glow.lifted ? "bright" : "plain", (double)glow.alpha, glow.bounds.left + glow.dx, glow.bounds.top + glow.dy,
+             glow.bounds.right + glow.dx, glow.bounds.bottom + glow.dy,
+             (ended.seconds - began.seconds) * 1000000 + (ended.nanoseconds - began.nanoseconds) / 1000);
+    }
     if (glow.path) (*env)->DeleteLocalRef(env, glow.path);
     free(r);
 }
@@ -1016,6 +1067,46 @@ static int setup(JNIEnv *env) {
     return 1;
 }
 
+/*
+ * Interpreter. When it listens it sets g_interpreter_mode, which makes the
+ * audio HAL look for a microphone tuning that this phone does not have. The
+ * microphone then fails to start (error -131) and the app hears silence. So
+ * that one request is dropped and the ordinary microphone is used.
+ */
+static int (*set_parameters)(const void *text);
+static void (*text_new)(void *text, const char *value);
+static void (*text_delete)(void *text);
+
+static jint set_audio_parameters(JNIEnv *env, jclass clazz, jstring value) {
+    (void)clazz;
+    static const char mode[] = "g_interpreter_mode=";
+    const char *text = value ? (*env)->GetStringUTFChars(env, value, NULL) : NULL;
+    if (value && !text) return -1;
+    if (text && !strncmp(text, mode, sizeof(mode) - 1) && strcmp(text + sizeof(mode) - 1, "0") && setting("debug.a36blur.interpreter", 1)) {
+        LOGI("ordinary microphone instead of %s", text);
+        (*env)->ReleaseStringUTFChars(env, value, text);
+        return 0;
+    }
+    void *string = NULL;  /* android::String8 is one pointer */
+    text_new(&string, text ? text : "");
+    int status = set_parameters(&string);
+    text_delete(&string);
+    if (text) (*env)->ReleaseStringUTFChars(env, value, text);
+    /* As this firmware's own function reports it: fine, audio server died, or failed. */
+    return status == 0 ? 0 : status == -32 ? 100 : 1;
+}
+
+static int setup_audio(JNIEnv *env) {
+    static const JNINativeMethod method = { "setParameters", "(Ljava/lang/String;)I", (void *)set_audio_parameters };
+    void *audio = dlopen("libaudioclient.so", 2), *utils = dlopen("libutils.so", 2);
+    if (!audio || !utils) return 0;
+    *(void **)&set_parameters = dlsym(audio, "_ZN7android11AudioSystem13setParametersERKNS_7String8E");
+    *(void **)&text_new = dlsym(utils, "_ZN7android7String8C1EPKc");
+    *(void **)&text_delete = dlsym(utils, "_ZN7android7String8D1Ev");
+    jclass system = set_parameters && text_new && text_delete ? (*env)->FindClass(env, "android/media/AudioSystem") : NULL;
+    return system && !(*env)->RegisterNatives(env, system, &method, 1);
+}
+
 __attribute__((visibility("default"))) jint JNI_OnLoad(JavaVM *vm, void *reserved) {
     (void)reserved;
     JNIEnv *env = NULL;
@@ -1025,13 +1116,17 @@ __attribute__((visibility("default"))) jint JNI_OnLoad(JavaVM *vm, void *reserve
         LOGE("made for " FIRMWARE ", this is %s; nothing changed", firmware);
         return JNI_VERSION_1_6;
     }
+    if ((*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK) return JNI_VERSION_1_6;
+    if (!setup_audio(env)) {
+        if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+        LOGE("no access to audio settings; Interpreter keeps its own microphone mode");
+    }
     void *gui = dlopen("libgui.so", 2 /* RTLD_NOW */);
     if (gui) *(void **)&set_blur_regions = dlsym(gui, SET_BLUR_REGIONS);
     if (!set_blur_regions) {
         LOGE("libgui has no setBlurRegions; nothing changed");
         return JNI_VERSION_1_6;
     }
-    if ((*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK) return JNI_VERSION_1_6;
     if (setup(env)) {
         LOGI("blur regions enabled");
     } else {

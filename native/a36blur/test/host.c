@@ -22,7 +22,11 @@ static void de(const void*b,uint32_t*d){memset(d,0,40);d[0]=hb.size[0];d[1]=hb.s
 static int lo(void*b,uint64_t u,int f,const void*r,void**p){if(b!=&hb||f!=-1||r)abort();buffer_locks++;*p=hb.pixels;return 0;}
 static int un(void*b,int*f){buffer_locks--;return 0;}
 __attribute__((visibility("default"))) int Java_android_view_SurfaceControl_locks(void*e,void*c){return bitmap_locks+buffer_locks;}
-void*dlsym(void*l,const char*n){static const struct{const char*n;void*f;}s[]={{"_ZN7android21SurfaceComposerClient11Transaction14setBlurRegionsERKNS_2spINS_14SurfaceControlEEERKNSt3__16vectorINS_10BlurRegionENS7_9allocatorIS9_EEEE",g},{"AndroidBitmap_lockPixels",bl},{"AndroidBitmap_unlockPixels",bu},{"AHardwareBuffer_fromHardwareBuffer",fj},{"AHardwareBuffer_describe",de},{"AHardwareBuffer_lock",lo},{"AHardwareBuffer_unlock",un}};for(int i=0;i<7;i++)if(!strcmp(n,s[i].n))return s[i].f;return 0;}
+static char param[200];static int answer,strings;
+static void tn(char**s,const char*v){strings++;*s=strdup(v);}static void td(char**s){strings--;free(*s);}static int sp(char*const*s){strcpy(param,*s);return answer;}
+__attribute__((visibility("default"))) jstring Java_android_media_AudioSystem_last(JNIEnv*e,jclass c){if(strings)abort();return (*e)->NewStringUTF(e,param);}
+__attribute__((visibility("default"))) void Java_android_media_AudioSystem_answer(JNIEnv*e,jclass c,int a){answer=a;}
+void*dlsym(void*l,const char*n){static const struct{const char*n;void*f;}s[]={{"_ZN7android21SurfaceComposerClient11Transaction14setBlurRegionsERKNS_2spINS_14SurfaceControlEEERKNSt3__16vectorINS_10BlurRegionENS7_9allocatorIS9_EEEE",g},{"AndroidBitmap_lockPixels",bl},{"AndroidBitmap_unlockPixels",bu},{"AHardwareBuffer_fromHardwareBuffer",fj},{"AHardwareBuffer_describe",de},{"AHardwareBuffer_lock",lo},{"AHardwareBuffer_unlock",un},{"_ZN7android11AudioSystem13setParametersERKNS_7String8E",sp},{"_ZN7android7String8C1EPKc",tn},{"_ZN7android7String8D1Ev",td}};for(int i=0;i<10;i++)if(!strcmp(n,s[i].n))return s[i].f;return 0;}
 int __system_property_get(const char*n,char*v){if(!strcmp(n,"ro.build.version.incremental")){const char*f=getenv("fw");strcpy(v,f?f:"A366EXXUCDZIF");return strlen(v);}const char*e=getenv(strrchr(n,'.')+1);if(!e)return 0;strcpy(v,e);return strlen(v);}
 __attribute__((visibility("default"))) void Java_android_view_SurfaceControl_behind(void*e,void*c,int on){setenv("behind",on?"1":"0",1);}
 __attribute__((visibility("default"))) int Java_android_view_SurfaceControl_lastRect(void*e,void*c,int i,int side){return ((int*)(last_regions+i*0x90+0x28))[side];}
