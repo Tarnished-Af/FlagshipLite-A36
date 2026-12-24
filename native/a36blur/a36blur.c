@@ -1273,6 +1273,30 @@ static jint set_audio_parameters(JNIEnv *env, jclass clazz, jstring value) {
     return status == 0 ? 0 : status == -32 ? 100 : 1;
 }
 
+/*
+ * Call Screening uses mode 4 (CALL_SCREEN). The phone's audio HAL connects the
+ * call's sound only in mode 2 (IN_CALL), so the caller hears nothing. With the
+ * setting on, only the audio server sees mode 2; apps still see mode 4. Off by
+ * default, because the microphone may then be open to the caller too.
+ */
+static int (*set_phone_state)(int state, unsigned uid);
+
+static jint set_audio_phone_state(JNIEnv *env, jclass clazz, jint state, jint uid) {
+    (void)env, (void)clazz;
+    int used = state == 4 && setting("debug.a36blur.screening", 0) ? 2 : state;
+    int status = set_phone_state(used, (unsigned)uid);
+    LOGI("phone state %d, sent as %d: %d", state, used, status);
+    return status == 0 ? 0 : status == -32 ? 100 : 1;
+}
+
+static int setup_phone_state(JNIEnv *env) {
+    static const JNINativeMethod method = { "setPhoneState", "(II)I", (void *)set_audio_phone_state };
+    void *audio = dlopen("libaudioclient.so", 2);
+    if (audio) *(void **)&set_phone_state = dlsym(audio, "_ZN7android11AudioSystem13setPhoneStateE12audio_mode_tj");
+    jclass system = set_phone_state ? (*env)->FindClass(env, "android/media/AudioSystem") : NULL;
+    return system && !(*env)->RegisterNatives(env, system, &method, 1);
+}
+
 static int setup_audio(JNIEnv *env) {
     static const JNINativeMethod method = { "setParameters", "(Ljava/lang/String;)I", (void *)set_audio_parameters };
     void *audio = dlopen("libaudioclient.so", 2), *utils = dlopen("libutils.so", 2);
@@ -1297,6 +1321,10 @@ __attribute__((visibility("default"))) jint JNI_OnLoad(JavaVM *vm, void *reserve
     if (!setup_audio(env)) {
         if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
         LOGE("no access to audio settings; Interpreter keeps its own microphone mode");
+    }
+    if (!setup_phone_state(env)) {
+        if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+        LOGE("no access to the phone state; Call Screening stays silent");
     }
     void *gui = dlopen("libgui.so", 2 /* RTLD_NOW */);
     if (gui) *(void **)&set_blur_regions = dlsym(gui, SET_BLUR_REGIONS);
