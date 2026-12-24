@@ -48,10 +48,6 @@ for i, e in enumerate(m["apks"]):
                 z.writestr(l["apk_entry"], b"lib " + l["path"].encode())
     seal(e, open(p, "rb").read())
     e["signing_cert_sha256"] = "34:0E:7A:9F"
-for i, e in enumerate(m["donor"]["files"]):
-    d = b"donor " + e["path"].encode()
-    open(f"{w}/in/{i}.bin", "wb").write(d)
-    seal(e, d)
 json.dump(m, open(mp, "w"))
 
 # Stock flag file: the stock value of every known key plus unrelated keys.
@@ -63,24 +59,21 @@ open(f"{w}/stock.xml", "w").write(
     + "".join(f"    <{k}>{v}</{k}>\n" for k, v in body) + "</SecFloatingFeatureSet>\n")
 P
 [ -z "${A36_STOCK_XML:-}" ] || cp "$A36_STOCK_XML" "$W/stock.xml"
-PATH="$W/tools:$PATH" sh "$W/repo/build.sh" --apks "$W/in" --donor-dir "$W/in" --out "$W/out" >"$W/build.log" 2>&1 \
+PATH="$W/tools:$PATH" sh "$W/repo/build.sh" --apks "$W/in" --out "$W/out" >"$W/build.log" 2>&1 \
   || { cat "$W/build.log"; die "build.sh"; }
 ZIP=$(ls "$W"/out/*.zip)
 ok "build.sh packs every file and maps it to a feature"
 # No tools and no inputs needed for the code-only zip.
 sh "$W/repo/build.sh" --no-apks --out "$W/out2" >"$W/build.log" 2>&1 || { cat "$W/build.log"; die "--no-apks"; }
-sh "$W/repo/build.sh" --no-apks --donor-dir "$W/in" --out "$W/out2" --force >"$W/build.log" 2>&1 || { cat "$W/build.log"; die "--no-apks --donor-dir"; }
 python3 - "$W" "$ZIP" <<'P'
 import glob, sys, zipfile
 full = {i.filename: i.CRC for i in zipfile.ZipFile(sys.argv[2]).infolist()}
 code = {i.filename: i.CRC for i in zipfile.ZipFile(glob.glob(f"{sys.argv[1]}/out2/*code-only.zip")[0]).infolist()}
-noapk = {i.filename: i.CRC for i in zipfile.ZipFile(glob.glob(f"{sys.argv[1]}/out2/*no-apks.zip")[0]).infolist()}
 assert [n for n in code if n.endswith((".apk", ".so"))] == ["payload/system/lib64/libcompiler_rt.so"]  # our own
 missing = {n for n in full if n not in code}
-assert len(missing) == 7 + 4 + 1, missing            # APKs, MediaSearch libraries, firmware library
-assert {n for n in full if n not in noapk} == {n for n in missing if n.endswith(".apk") or "/lib/arm64/" in n}
+assert len(missing) == 7 + 4, missing            # APKs, MediaSearch libraries
 P
-ok "--no-apks leaves out exactly the APKs, and without --donor-dir every Samsung file"
+ok "--no-apks leaves out exactly the APKs and what is inside them"
 
 # --- 2. Reference: what 1.11.3 puts on the phone, with our blur file ---------------------------
 cat > "$W/ref.sh" <<'T'
@@ -94,7 +87,7 @@ import json, sys
 w = sys.argv[1]
 m = json.load(open(f"{w}/repo/manifest.json"))
 p = [e.get("module_path") or e["path"] for e in m["apks"] if not e.get("optional")]
-p += [e["path"] for k in ("mediasearch_libs", "generated_xmls", "own") for e in m[k]] + [e["path"] for e in m["donor"]["files"]]
+p += [e["path"] for k in ("mediasearch_libs", "generated_xmls", "own") for e in m[k]]
 open(f"{w}/ref.files", "w").write("".join(x + "\n" for x in sorted(p + ["system/etc/floating_feature.xml"]) if x.startswith("system/")))
 P
 
@@ -258,7 +251,7 @@ P
   FULL=$M; M="$R/two/modules/a36_flagship_clean"; mkdir -p "$M"; rm -rf "$R/conf" "$R/dl"; mkdir -p "$R/dl/sub"
   python3 -c 'import sys,zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$W"/out2/*code-only.zip "$M"
   mkdir -p "$M/base"; cp "$FULL/base/floating_feature.xml" "$M/base/"
-  FREE="animations aod_wallpaper camera_gallery extras live_blur offline_llm"
+  FREE="animations aod_wallpaper camera_gallery extras live_blur offline_llm photo_assist"
   echo enabled > "$R/ss"
   : > "$CALLS"; ff apply | grep -q '^Waiting: Galaxy AI core' || die "$NAME: waiting not reported"
   # shellcheck disable=SC2086

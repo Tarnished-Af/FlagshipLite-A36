@@ -1,7 +1,7 @@
 order=50
 title=Photo Assist
-description=The newer Photo Editor and the library its AI edits need.
+description=The newer Photo Editor. Its AI edits need Live blur on.
 risk=medium
-recommends=galaxy_ai_core
+recommends=galaxy_ai_core live_blur
 umount=com.sec.android.mimage.photoretouching com.samsung.android.visual.cloudcore
 note=Turning this off puts the stock Photo Editor back.

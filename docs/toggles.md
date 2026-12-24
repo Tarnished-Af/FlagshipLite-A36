@@ -10,7 +10,7 @@
 | `aod_wallpaper` | none | the 3 AOD flags |
 | `live_blur` | our `libcompiler_rt.so`, `system.prop` | 3D surface transition, Relumino, wide color |
 | `galaxy_ai_core` | `SamsungAiCore` and its 2 XMLs | AI version, native AI switch |
-| `photo_assist` | `PhotoEditor` (installed to `/data`), `libC2paDps` | none |
+| `photo_assist` | `PhotoEditor` (installed to `/data`) | none |
 | `now_brief` | `SamsungSmartSuggestions` | Now Brief, Now Nudge, personalized data |
 | `nl_search` | `MediaSearch` with 4 libraries and 3 XMLs, `SemanticSearchCore` | the 2 search flags |
 | `interpreter` | `BixbyInterpreter` and its 3 XMLs | interpreter |
@@ -44,7 +44,7 @@ Nothing reboots by itself.
 
 ## Zips without Samsung files
 
-`build.sh --no-apks` packs none of the 7 APKs. With `--donor-dir` the zip still holds the firmware library; without it, the zip holds no Samsung files at all.
+`build.sh --no-apks` packs none of the 7 APKs. The zip then holds no Samsung files at all.
 
 - A feature with missing files stays switched on but waits, and the rest of the module works. Animations, AOD wallpaper, Camera and Gallery extras, Small extras and the language model flags need no system files.
 - The module screen shows a **Download** button for each missing APK. It opens an APKMirror search for the exact version. If the page offers several variants, take the arm64-v8a one with the size shown on the module screen.

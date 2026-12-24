@@ -1,7 +1,6 @@
 #!/bin/sh
 # Assemble a flashable FlagshipLite-A36 KernelSU module zip from user-supplied
-# Samsung APKs and a Galaxy S25 Ultra (SM-S938B) donor firmware directory,
-# verifying every file against manifest.json before packaging.
+# Samsung APKs, verifying every file against manifest.json before packaging.
 #
 # manifest.json Schema (schema_version = 2):
 #   - apkmirror: map of package -> APKMirror filename/variant metadata
@@ -13,7 +12,6 @@
 #   - generated_xmls (10): XML configs in AOSP formats: 4 from the verified
 #       APKs using aapt2/aapt, 6 from lists in the manifest
 #   - own: files built from this repo (native/), verified by size and sha256
-#   - donor: donor firmware identity plus files (1 system/lib64/*.so) matched recursively in --donor-dir by size and sha256
 #
 # Dependencies (Linux):
 #   - POSIX sh
@@ -22,8 +20,8 @@
 #   - apksigner (preferred) or openssl (fallback for JAR v1 certs only)
 #
 # Usage:
-#   ./build.sh --apks <dir> --donor-dir <dir> --out <dir> [--force]
-#   ./build.sh --no-apks [--donor-dir <dir>] --out <dir> [--force]
+#   ./build.sh --apks <dir> --out <dir> [--force]
+#   ./build.sh --no-apks --out <dir> [--force]
 #
 # Output (in --out): FlagshipLite-A36-<version>.zip, plus the optional
 # OfflineLanguageModel APK copied unchanged next to it (it is not packed into
@@ -38,15 +36,14 @@ PATCH_FILE="$SCRIPT_DIR/patch/floating_feature.patch.tsv"
 FLAGS_FILE="$SCRIPT_DIR/patch/feature_flags.tsv"
 
 APKS_DIR=""
-DONOR_DIR=""
 OUT_DIR=""
 FORCE=0
 NO_APKS=0
 
 usage() {
   cat <<'EOF'
-Usage: ./build.sh --apks <dir> --donor-dir <dir> --out <dir> [--force]
-       ./build.sh --no-apks [--donor-dir <dir>] --out <dir> [--force]
+Usage: ./build.sh --apks <dir> --out <dir> [--force]
+       ./build.sh --no-apks --out <dir> [--force]
 
 Options:
   --apks <dir>          Directory searched recursively for the 8 Samsung APKs
@@ -55,13 +52,11 @@ Options:
                         is verified and copied unchanged into --out next to the
                         zip (not packed into it); if missing, the zip is still
                         built and a notice is printed.
-  --donor-dir <dir>     Directory searched recursively for 1 lib64 library
-                        from donor firmware (matched by size + sha256)
   --out <dir>           Output directory: module zip, optional separate APK and
                         SHA256SUMS
   --no-apks             Pack no APKs. The module offers a download button for
                         each one and takes them from the Download folder.
-                        Without --donor-dir the zip holds no Samsung files.
+                        The zip then holds no Samsung files.
   --force, -f           Overwrite existing output files if present
   --help, -h            Show this help message
 EOF
@@ -81,15 +76,6 @@ while [ "$#" -gt 0 ]; do
       ;;
     --apks=*)
       APKS_DIR="${1#--apks=}"
-      shift
-      ;;
-    --donor-dir)
-      [ "$#" -ge 2 ] || die "--donor-dir requires an argument"
-      DONOR_DIR="$2"
-      shift 2
-      ;;
-    --donor-dir=*)
-      DONOR_DIR="${1#--donor-dir=}"
       shift
       ;;
     --upstream|--upstream=*)
@@ -128,12 +114,10 @@ if [ "$NO_APKS" -eq 1 ]; then
   [ -z "$APKS_DIR" ] || die "--apks and --no-apks cannot be used together"
 else
   [ -n "$APKS_DIR" ] || { usage >&2; die "Missing --apks <dir>"; }
-  [ -n "$DONOR_DIR" ] || { usage >&2; die "Missing --donor-dir <dir>"; }
   [ -d "$APKS_DIR" ] || die "--apks directory does not exist: $APKS_DIR"
 fi
 [ -n "$OUT_DIR" ] || { usage >&2; die "Missing --out <dir>"; }
 
-[ -z "$DONOR_DIR" ] || [ -d "$DONOR_DIR" ] || die "--donor-dir directory does not exist: $DONOR_DIR"
 [ -f "$MANIFEST" ] || die "Missing manifest.json at: $MANIFEST"
 [ -d "$MODULE_DIR" ] || die "Missing module directory at: $MODULE_DIR"
 [ -f "$PATCH_FILE" ] || die "Missing patch file at: $PATCH_FILE"
@@ -165,7 +149,7 @@ MOD_VERSION=$(sed -n 's/^version=//p' "$MODULE_DIR/module.prop" | head -n 1 | tr
 [ -n "$MOD_VERSION" ] || MOD_VERSION="custom"
 SUFFIX=""
 if [ "$NO_APKS" -eq 1 ]; then
-  if [ -n "$DONOR_DIR" ]; then SUFFIX="-no-apks"; else SUFFIX="-code-only"; fi
+  SUFFIX="-code-only"
 fi
 OUT_ZIP="$OUT_DIR/FlagshipLite-A36-${MOD_VERSION}${SUFFIX}.zip"
 
@@ -175,7 +159,7 @@ fi
 
 mkdir -p "$OUT_DIR" || die "Cannot create output directory: $OUT_DIR"
 
-exec python3 - "$SCRIPT_DIR" "$MANIFEST" "$APKS_DIR" "$DONOR_DIR" "$OUT_ZIP" "$FORCE" "$AAPT_BIN" "$CERT_TOOL" <<'PY'
+exec python3 - "$SCRIPT_DIR" "$MANIFEST" "$APKS_DIR" "$OUT_ZIP" "$FORCE" "$AAPT_BIN" "$CERT_TOOL" <<'PY'
 import hashlib
 import json
 import os
@@ -191,12 +175,11 @@ import zipfile
     repo_dir,
     manifest_path,
     apks_dir,
-    donor_dir,
     out_zip_path,
     force_str,
     aapt_bin,
     cert_tool,
-) = sys.argv[1:9]
+) = sys.argv[1:8]
 force = force_str == "1"
 
 if os.path.exists(out_zip_path) and not force:
@@ -211,8 +194,6 @@ with open(manifest_path, "r", encoding="utf-8") as f:
 apks_spec = manifest.get("apks", [])
 ms_libs_spec = manifest.get("mediasearch_libs", [])
 gen_xmls_spec = manifest.get("generated_xmls", [])
-donor_obj = manifest.get("donor", {})
-donor_spec = donor_obj.get("files", []) if isinstance(donor_obj, dict) else []
 own_spec = manifest.get("own", [])
 no_apks = not apks_dir
 
@@ -229,10 +210,6 @@ for _e in apks_spec:
         if os.path.exists(_p) and not force:
             sys.stderr.write(f"ERROR: Output file already exists (pass --force to overwrite): {_p}\n")
             sys.exit(1)
-if not donor_spec:
-    sys.stderr.write("ERROR: manifest.json contains no 'donor.files' entries\n")
-    sys.exit(1)
-
 # Every packed file and every patched flag must belong to a known feature.
 features_dir = os.path.join(repo_dir, "module", "features")
 known_features = {
@@ -241,7 +218,7 @@ known_features = {
     if n.endswith(".prop") and not n.endswith(".system.prop")
 }
 feature_of = {}
-for _e in apks_spec + ms_libs_spec + gen_xmls_spec + own_spec + donor_spec:
+for _e in apks_spec + ms_libs_spec + gen_xmls_spec + own_spec:
     _p = _e.get("module_path") or _e["path"]
     if _e.get("feature") not in known_features:
         sys.stderr.write(f"ERROR: manifest.json: {_p} has no known feature: {_e.get('feature')}\n")
@@ -281,8 +258,6 @@ for _e in apks_spec:
         need_rows.append([_p, _e["feature"], str(_e["size"]), _e["sha256"].lower(), _name, "apk", download_page(_e)])
 for _e in ms_libs_spec:  # after the APKs, because they are taken out of one
     need_rows.append([_e["path"], _e["feature"], str(_e["size"]), _e["sha256"].lower(), os.path.basename(_e["path"]), "inside", apk_path_of[_e["apk_package"]] + ":" + _e["apk_entry"]])
-for _e in donor_spec:
-    need_rows.append([_e["path"], _e["feature"], str(_e["size"]), _e["sha256"].lower(), os.path.basename(_e["path"]), "firmware", "-"])
 
 flag_rows = read_tsv("feature_flags.tsv")
 if [r[0] for r in flag_rows] != [r[0] for r in read_tsv("floating_feature.patch.tsv")]:
@@ -527,79 +502,6 @@ for entry in own_spec:
     own_blobs.append((entry["path"], raw))
 print(f"[OK] Verified {len(own_blobs)} file(s) built from this repo")
 
-# 1. Index and verify the donor file in --donor-dir by size + sha256 (ignoring filenames)
-if not donor_dir:
-    donor_spec = []
-    print("[NOTICE] No --donor-dir: the module will ask for the firmware files.")
-needed_by_size = {}
-for entry in donor_spec:
-    exp_size = int(entry["size"])
-    exp_sha = entry["sha256"].lower()
-    needed_by_size.setdefault(exp_size, set()).add(exp_sha)
-
-candidates_by_size = {}
-for root, dirs, files in os.walk(donor_dir, followlinks=True):
-    dirs.sort()
-    for name in sorted(files):
-        full_path = os.path.join(root, name)
-        if not os.path.isfile(full_path):
-            continue
-        try:
-            fsize = os.path.getsize(full_path)
-        except OSError:
-            continue
-        if fsize in needed_by_size:
-            candidates_by_size.setdefault(fsize, []).append(full_path)
-
-matched_by_key = {}
-mismatched_by_size = {}
-for fsize, expected_shas in needed_by_size.items():
-    remaining = set(expected_shas)
-    for cand in candidates_by_size.get(fsize, []):
-        if not remaining:
-            break
-        try:
-            actual_sha = sha256_file(cand)
-        except OSError:
-            continue
-        if actual_sha in remaining:
-            matched_by_key[(fsize, actual_sha)] = cand
-            remaining.remove(actual_sha)
-        else:
-            mismatched_by_size.setdefault(fsize, []).append((cand, actual_sha))
-
-resolved_donor = []
-missing_donor = []
-for entry in donor_spec:
-    dest_path = entry.get("module_path") or entry["path"]
-    exp_size = int(entry["size"])
-    exp_sha = entry["sha256"].lower()
-    matched_path = matched_by_key.get((exp_size, exp_sha))
-    if matched_path is None:
-        note = ""
-        seen_bad = mismatched_by_size.get(exp_size, [])
-        if seen_bad:
-            sample_path, sample_sha = seen_bad[0]
-            note = f"; size-matched file had different sha256: {sample_path} ({sample_sha})"
-        missing_donor.append(
-            f"{dest_path} (expected size={exp_size}, sha256={exp_sha}{note})"
-        )
-    else:
-        resolved_donor.append((dest_path, matched_path))
-
-if missing_donor:
-    sys.stderr.write(
-        f"ERROR: Missing donor file(s) (sha256 not found in {donor_dir}):\n"
-    )
-    for item in missing_donor:
-        sys.stderr.write(f"  - {item}\n")
-    sys.exit(1)
-
-for dest_path, matched_path in resolved_donor:
-    print(f"[OK] Donor {dest_path} <- {matched_path}")
-if donor_dir:
-    print(f"[OK] Verified {len(resolved_donor)} donor files from {donor_dir}")
-
 # 2. Index all APKs in --apks recursively by (package, versionCode)
 if no_apks:
     apks_spec, ms_libs_spec = [], []
@@ -810,13 +712,6 @@ try:
         # system/ files go under payload/; a36ff links the enabled ones into system/
         def packed(rel_path):
             return "payload/" + rel_path if rel_path.startswith("system/") else rel_path
-
-        # Write verified donor payload (1 lib64)
-        for rel_path, src_path in resolved_donor:
-            zi = zipfile.ZipInfo(packed(rel_path))
-            zi.external_attr = (0o100000 | 0o644) << 16
-            with open(src_path, "rb") as fh:
-                ozf.writestr(zi, fh.read(), compress_type=zipfile.ZIP_DEFLATED)
 
         # Write our own files and the extracted MediaSearch libs (4 .so)
         for rel_path, raw in own_blobs + extracted_ms_libs:

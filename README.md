@@ -7,7 +7,7 @@ Inspired by [enderbk0/a36toflagship](https://github.com/enderbk0/a36toflagship) 
 A KernelSU module for the Samsung Galaxy A36 5G (`SM-A366E`, `A366EXXUCDZIF`, One UI 9 / Android 17) that enables Galaxy AI features (Photo Assist, Now Brief, Interpreter text translation, natural-language Gallery search), live blur, HighEnd launcher animations and AOD fullscreen. Each feature has its own on/off switch (see [Turning Features On and Off](#turning-features-on-and-off)). Version 2.0.0-dev: the switches have **not been tested on a phone yet**; the last phone-tested release is 1.11.3. Tested items are listed in [`docs/phone-tests.md`](docs/phone-tests.md).
 
 > **No Samsung files are included in this repository.**
-> This repository contains only the module scripts (`module/`), `build.sh`, `tests/`, documentation (`docs/`), `patch/floating_feature.patch.tsv`, and `manifest.json` describing the required external Samsung APKs and a hash-verified donor firmware library.
+> This repository contains only the module scripts (`module/`), `build.sh`, `tests/`, documentation (`docs/`), `patch/floating_feature.patch.tsv`, and `manifest.json` describing the required external Samsung APKs.
 
 ## Device, Firmware & Requirements
 
@@ -28,30 +28,9 @@ See [`docs/tested-on.md`](docs/tested-on.md) for the tested device and reboot en
 
 ## Supplying External Inputs
 
-Because no Samsung binaries are distributed here, you must supply two external inputs:
+Because no Samsung binaries are distributed here, you must supply the APKs. No files from other Samsung firmware are needed.
 
-### 1. Donor firmware: Samsung Galaxy S25 Ultra (SM-S938B), build S938BXXUCDZIF
-
-- **Model:** `SM-S938B`
-- **Version:** `S938BXXUCDZIF/S938BOXMCDZIF/S938BXXUCDZIF/S938BXXUCDZIF`
-- **Fingerprint:** `samsung/pa3qxxx/qssi_64:17/CP2A.260605.016/S938BXXUCDZIF:user/release-keys`
-- **Security Patch:** `2026-09-05`
-
-Download that firmware yourself with a tool of your choice (for example `samloader`):
-
-```sh
-samloader check-update -m SM-S938B -r INS --all
-# pick version "S938BXXUCDZIF/S938BOXMCDZIF/S938BXXUCDZIF/S938BXXUCDZIF"
-samloader download -m SM-S938B -r INS -v "S938BXXUCDZIF/S938BOXMCDZIF/S938BXXUCDZIF/S938BXXUCDZIF" -d <dir>
-```
-
-(Check `samloader download --help` if unsure.) Extract the file below from the `system` partition and put it in any folder (nested subdirectories or arbitrary filenames are fine; `build.sh --donor-dir` finds it recursively by size and SHA-256). Samsung may remove old builds from its servers, so the hashes are the contract; any firmware that yields the same hashes works. See [`docs/donor-firmware.md#extracting-the-file-linux`](docs/donor-firmware.md#extracting-the-file-linux) for the Linux extraction steps and [`docs/donor-firmware.md`](docs/donor-firmware.md) for donor comparison details.
-
-| Module Path | Size (bytes) | SHA-256 |
-| --- | --- | --- |
-| `system/lib64/libC2paDps.camera.samsung.so` | `10556560` | `25c8265fa1419ca446fdf52d114a430b870bdb38d8617b3a3215e66941a63d6e` |
-
-### 2. Required Samsung APKs
+### Required Samsung APKs
 
 Place all 8 Samsung APKs below in a directory (nested subdirectories or symlinks are fine; `build.sh` matches recursively by package name and `versionCode`):
 
@@ -83,22 +62,21 @@ Whether Interpreter text translation works without `OfflineLanguageModel` has **
 
 ## Building the Module Zip
 
-Developed and tested on Linux; requires POSIX `sh`, `python3`, `aapt2` (or `aapt`), and `apksigner` (or `openssl`). Options: `--apks <dir> --donor-dir <dir> --out <dir> [--force]`. The zip is written to `--out` as `FlagshipLite-A36-<version>.zip` (with the separate `OfflineLanguageModel` APK and `SHA256SUMS` next to it) (`FlagshipLite-A36-2.0.0-dev.zip` for this version).
+Developed and tested on Linux; requires POSIX `sh`, `python3`, `aapt2` (or `aapt`), and `apksigner` (or `openssl`). Options: `--apks <dir> --out <dir> [--force]`. The zip is written to `--out` as `FlagshipLite-A36-<version>.zip` (with the separate `OfflineLanguageModel` APK and `SHA256SUMS` next to it) (`FlagshipLite-A36-2.0.0-dev.zip` for this version).
 
 ```sh
-./build.sh --apks /path/to/apks --donor-dir /path/to/donor --out /path/to/output
+./build.sh --apks /path/to/apks --out /path/to/output
 ```
 
 To leave the APKs out and download them from the module screen instead:
 
 ```sh
-./build.sh --no-apks --donor-dir /path/to/donor --out /path/to/output   # firmware library included
 ./build.sh --no-apks --out /path/to/output                              # no Samsung files at all
 ```
 
 See [`docs/toggles.md`](docs/toggles.md#zips-without-samsung-files) for how the module picks up the files.
 
-`build.sh` verifies every APK's `package`, `versionCode`, byte size, SHA-256, and `apksigner` certificate against [`manifest.json`](manifest.json), extracts and SHA-256 verifies the 4 `MediaSearch` `.so` libraries from `MediaSearch.apk`, generates 10 XMLs, verifies the donor library inside `--donor-dir` against [`manifest.json`](manifest.json), refuses to overwrite an existing output zip unless `--force` is passed, and creates a Zip64-enabled module archive without modifying any input files. See [`docs/manifest-schema.md`](docs/manifest-schema.md) and [`docs/xml-generator.md`](docs/xml-generator.md) for schema and XML generation details.
+`build.sh` verifies every APK's `package`, `versionCode`, byte size, SHA-256, and `apksigner` certificate against [`manifest.json`](manifest.json), extracts and SHA-256 verifies the 4 `MediaSearch` `.so` libraries from `MediaSearch.apk`, generates 10 XMLs, refuses to overwrite an existing output zip unless `--force` is passed, and creates a Zip64-enabled module archive without modifying any input files. See [`docs/manifest-schema.md`](docs/manifest-schema.md) and [`docs/xml-generator.md`](docs/xml-generator.md) for schema and XML generation details.
 
 ## Installation & Reboot Workflow
 
@@ -159,7 +137,7 @@ Keep global **Umount modules = ON** in KernelSU Manager, and set **Umount module
 
 ## Known Issues
 
-- **Donor firmware dependency:** one file, `libC2paDps.camera.samsung.so` (Photo Assist), comes from the Galaxy S25 Ultra (`SM-S938B`, `S938BXXUCDZIF`) firmware, hash-verified. Live blur uses our own code in [`native/a36blur`](native/a36blur/README.md) and works on `A366EXXUCDZIF` only.
+- **Photo Assist needs Live blur on:** a small fix in our Live blur library lets Visual Cloud Core use the A36's own content credentials library, so no file from the Galaxy S25 Ultra is needed. The library works on `A366EXXUCDZIF` only. See [`docs/known-issues.md`](docs/known-issues.md), section 1.
 - **Lockscreen clock water-drop blur:** works with Live blur on. The big clock is invisible for a moment while it stretches after waking. See [`docs/known-issues.md`](docs/known-issues.md), section 2.
 - **Call Screening needs Live blur on:** the fix that lets the caller hear the greeting is part of our Live blur library. It works on mobile and Wi-Fi calls. See [`docs/known-issues.md`](docs/known-issues.md), section 3.
 - **Interpreter live audio needs Live blur on:** its microphone fix is in the same library. See section 7 there.

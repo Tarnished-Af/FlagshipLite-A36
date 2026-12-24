@@ -58,5 +58,5 @@
 - **2.0.0-dev:** flash over 1.11.2, and turning Animations, Live blur and Now Brief off, passed.
 
 ## Summary
-- `libC2paDps.camera.samsung.so` is **required** and remains in `manifest.json` under `donor.files`.
+- `libC2paDps.camera.samsung.so` from the S25 Ultra was required until 2.0.0-dev20; see [Known Issues](known-issues.md), section 1, for the reason and the fix.
 - 34 AI-model files are not shipped. 30 are byte-identical to stock A366EXXUCDZIF. The other 4 differ from stock: 2 objectremoval files (v6.2; the phone's stock model is v6.3) and 2 ailassomatting files (not present in stock). The phone uses its own models. Verified on SM-A366E (A366EXXUCDZIF): Object Eraser and the AI selection tool work as before.

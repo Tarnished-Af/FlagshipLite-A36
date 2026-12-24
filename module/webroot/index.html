@@ -149,12 +149,6 @@ function filesRow(f) {
     if (!x.found) line.append(openButton(x.url));
     box.append(line);
   }
-  const firmware = f.files.filter(x => x.kind === 'firmware');
-  if (firmware.length) {
-    box.append(el('div', 'app', ''));
-    box.lastChild.append(el('p', '', 'From the S25 Ultra firmware: ' +
-      firmware.map(x => x.name + (x.found ? ' (found)' : '')).join(', ')));
-  }
   const line = el('div', 'app');
   const some = f.files.some(x => x.found), all = f.files.every(x => x.found);
   const b = el('button', some ? '' : 'plain', some ? 'Add found files' : 'Check Download again');

@@ -397,27 +397,9 @@
       "path": "system/lib64/libcompiler_rt.so",
       "feature": "live_blur",
       "file": "native/prebuilt/libcompiler_rt.so",
-      "size": 103440,
-      "sha256": "b61d73b438c08f1c213443ffbaec6fc02700438909a32fa8c85c18c58e1d3c8d",
+      "size": 104984,
+      "sha256": "f799be1fff91fc17459444476d410dd3830c3c7ae0490807dcc517212c17b21e",
       "source": "native/a36blur (our own code and LLVM compiler-rt builtins)"
     }
-  ],
-  "donor": {
-    "model": "SM-S938B",
-    "version": "S938BXXUCDZIF/S938BOXMCDZIF/S938BXXUCDZIF/S938BXXUCDZIF",
-    "fingerprint": "samsung/pa3qxxx/qssi_64:17/CP2A.260605.016/S938BXXUCDZIF:user/release-keys",
-    "security_patch": "2026-09-05",
-    "files": [
-      {
-        "path": "system/lib64/libC2paDps.camera.samsung.so",
-        "feature": "photo_assist",
-        "type": "lib",
-        "size": 10556560,
-        "sha256": "25c8265fa1419ca446fdf52d114a430b870bdb38d8617b3a3215e66941a63d6e",
-        "elf_build_id": null,
-        "source": "SM-S938B S938BXXUCDZIF",
-        "note": "Byte-identical to SM-S938B S938BXXUCDZIF; differs from stock A366EXXUCDZIF."
-      }
-    ]
-  }
+  ]
 }
