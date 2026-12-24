@@ -1,119 +1,106 @@
-# FlagshipLite-A36
+<p align="center">
+  <img src="docs/images/banner.jpg" alt="FlagshipLite A36: quick panel, lock screen and glass clock on a Galaxy A36 5G" width="100%">
+</p>
 
-Author: **Tarnished-Af**
+# FlagshipLite A36
 
-Inspired by [enderbk0/a36toflagship](https://github.com/enderbk0/a36toflagship) (v1.0.7) and [ducthoe/A56-To-Flagship](https://github.com/ducthoe/A56-To-Flagship)
+A KernelSU module that brings Galaxy S features to the Samsung Galaxy A36 5G: live blur, Galaxy AI, Call Screening, Now Brief and smoother animations. Every feature has its own switch.
 
-A KernelSU module for the Samsung Galaxy A36 5G (`SM-A366E`, `A366EXXUCDZIF`, One UI 9 / Android 17) that enables Galaxy AI features (Photo Assist, Now Brief, Interpreter, Call Screening, natural-language Gallery search), live blur, HighEnd launcher animations and AOD fullscreen. Each feature has its own on/off switch (see [Turning Features On and Off](#turning-features-on-and-off)). Version 2.0.0 also fixes Interpreter live audio and adds Call Screening, both tested on the phone. Not tested: a fresh install after a factory reset.
+**Version 2.0.0** · by **Tarnished-Af** · [Download](https://github.com/Tarnished-Af/FlagshipLite-A36/releases) · [Install](#install) · [Known issues](#known-issues)
 
-> **No Samsung files are included in this repository.**
-> This repository contains only the module scripts (`module/`), `build.sh`, `tests/`, documentation (`docs/`), `patch/floating_feature.patch.tsv`, and `manifest.json` describing the required external Samsung APKs.
+> [!WARNING]
+> - **Only for `SM-A366E` with firmware `A366EXXUCDZIF`** (One UI 9, Android 17). The blur code is made for this exact build.
+> - **Do not use it on a phone that is still being paid off** (for example Samsung Finance+). A soft reboot can trigger the finance lock. See [known issues, section 11](docs/known-issues.md).
+> - **Use Hybrid Mount in OverlayFS mode, not Magic Mount.** Magic Mount makes the phone start very slowly.
 
-## Device, Firmware & Requirements
+The repository and the release zip contain **no Samsung files**. You download the Samsung apps yourself, and the module checks each one before using it.
 
-| Component | Tested Configuration |
+## Screenshots
+
+| Glass clock | Quick panel | Call Screening | Module screen |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/images/glass-clock.webp" alt="Lock screen with a glass clock over a wallpaper" width="200"> | <img src="docs/images/quick-panel.webp" alt="Quick panel with live blur" width="200"> | <img src="docs/images/call-screening.webp" alt="Call Screening playing its greeting" width="200"> | <img src="docs/images/module-screen.webp" alt="Module screen with a switch for each feature" width="200"> |
+
+## What works
+
+Tested on the maintainer's phone with 2.0.0 code and Hybrid Mount 6.3.0:
+
+| Feature | What you get |
 | --- | --- |
-| **Device** | Samsung Galaxy A36 5G (`SM-A366E`), codename `a36xq`, Snapdragon `sm6475` |
-| **OS / UI** | Android 17 / One UI 9 |
-| **Firmware Build** | `A366EXXUCDZIF` (security patch `2026-09-05`) |
-| **Kernel** | `6.6.118-android15-8` |
-| **Bootloader / Knox** | Bootloader locked, Knox intact, SELinux Enforcing |
-| **Root Stack** | `diabl0w/DFRoot v4.7` (temporary in-memory root) + KernelSU (`diabl0w` Samsung fork v2.2 / `32687`) + **Hybrid Mount** (OverlayFS) |
+| **Live blur** | Real-time blur in the notification shade, quick panel, PIN pad and home screen edit |
+| **Glass clock** | The lock screen clock blurs and tints what is behind it, also over a live wallpaper |
+| **Call Screening** | The caller hears the greeting on mobile and Wi-Fi calls |
+| **Photo Assist** | Generative edit, object eraser and AI selection, with the "edited with AI" record kept in the photo |
+| **Interpreter** | Text and live audio translation |
+| **Now Brief** | Now Brief, Now Nudge and the newer Smart Suggestions |
+| **Gallery search** | Find photos by describing them |
+| **Launcher animations** | The HighEnd animation set |
+| **Always On Display** | Full-screen wallpaper with the clock transition |
 
-- **Not for financed phones:** a soft reboot can trigger the finance lock (Knox Guard, for example Samsung Finance+). See [`docs/known-issues.md`](docs/known-issues.md), section 11.
-- **Firmware Scope:** Tested only on `SM-A366E` with `A366EXXUCDZIF`; other firmware may break.
-- **Requirements:** `DFRoot` temporary root and `KernelSU` with **Hybrid Mount** (OverlayFS) enabled. Do not use Magic Mount: it makes the phone start very slowly after a soft reboot (see [`docs/known-issues.md`](docs/known-issues.md), section 10).
-- **Disk Space:** Reserve **~10–12 GB** of free internal storage for copying/staging the ~0.7 GB module zip and the separate 3.13 GB `OfflineLanguageModel` APK, installing `PhotoEditor` (`3.9.09.16`) and `OfflineLanguageModel` (`4.0.01.19`) to `/data/app/`, and package extraction/cache overhead.
+These are switched on too, but have no separate test result yet:
 
-See [`docs/tested-on.md`](docs/tested-on.md) for the tested device and reboot environment details.
+| Feature | What it adds |
+| --- | --- |
+| **Camera Share** | Share the camera with nearby Galaxy devices |
+| **Camera and Gallery extras** | Best Face, face restoration, AI upscaler, star trails and other flags |
+| **Small extras** | Battery health, Smart View app casting, voice memo mode, transition sound |
+| **Offline language model** | Lets apps use the on-device model; needs a separate 3.13 GB app |
 
-## Supplying External Inputs
+Call Screening, Interpreter live audio and AI photo edits need **Live blur on**, because their fixes are in the same library.
 
-Because no Samsung binaries are distributed here, you must supply the APKs. No files from other Samsung firmware are needed.
+## What you need
 
-### Required Samsung APKs
+| | Tested with |
+| --- | --- |
+| **Phone** | Galaxy A36 5G (`SM-A366E`), firmware `A366EXXUCDZIF` |
+| **Root** | [DFRoot](https://github.com/diabl0w/DFRoot) v4.7 and its KernelSU (v2.2) |
+| **Mount module** | [Hybrid Mount](https://github.com/Hybrid-Mount/meta-hybrid_mount) 6.3.0 in OverlayFS mode |
+| **Free storage** | About 3 GB, or 10 GB with the offline language model (estimate) |
 
-Place all 8 Samsung APKs below in a directory (nested subdirectories or symlinks are fine; `build.sh` matches recursively by package name and `versionCode`):
+DFRoot is temporary root. The bootloader stays locked, and a normal restart brings back the stock system until you run DFRoot again. More in [`docs/tested-on.md`](docs/tested-on.md).
 
-| App Name | Package | versionName | versionCode | sha256 |
-| --- | --- | --- | --- | --- |
-| Bixby Interpreter | `com.samsung.android.app.interpreter` | `1.2.15.14` | `121514000` | `e8a9dc63adf81c4f19e86c638bde0ea7cca62a5438cd7d9680bc3648b91078d3` |
-| HW Resource Share | `com.samsung.android.hwresourceshare` | `1.9.00.13` | `190001013` | `669f8b75ee873e88185edeaffcd28444a1a6dd913d919451f6f511bd9e15f325` |
-| Media Search | `com.samsung.mediasearch` | `9.0.00.11` | `900000011` | `c27313210c0e81101a83545e521aa3d3e79dc1d5b9ca27bd96ffb0802214ebc3` |
-| Samsung AI Core | `com.samsung.android.aicore` | `2.1.09.57` | `210957300` | `8b23504d5ae6e48f3b5a44e035dee99c6996422baa16b5b09b763f455ab2d546` |
-| Samsung Smart Suggestions | `com.samsung.android.smartsuggestions` | `7.3.30.7` | `733007000` | `b9e83520c23a492f03c2973a0505dd27046a1fa45748dacb74c966e9f4ab0da1` |
-| Semantic Search Core | `com.samsung.android.ssco` | `1.0.00.1` | `100001000` | `1f6c227721706779bc8ff1ef61c96fdf477ed29d0e03562d6bd954c7827b4c2c` |
-| Photo Editor | `com.sec.android.mimage.photoretouching` | `3.9.09.16` | `390916100` | `0fcf05f0f79c1cea1ca5871d6b22a0b3966c458529e22b37584153f026c39486` |
-| Offline Language Model | `com.samsung.android.offline.languagemodel` | `4.0.01.19` | `400119000` | `56efb95e93b31201447e0348c323e7138962e2e673ada282d4311e4668f889b2` |
+## Install
 
-`OfflineLanguageModel` is optional for the build (see [Release files](#release-files)); the other 7 are required. Download each from APKMirror by searching the package name and version. The file name can differ; only the sha256 and the Samsung signing certificate matter, and build.sh refuses anything that does not match.
+> A first install on a freshly reset phone has not been tested. Back up your data first.
 
-All 8 APKs verify under APK Signature Scheme v3 with Samsung signing certificate SHA-256:
-`34:DF:0E:7A:9F:1C:F1:89:2E:45:C0:56:B4:97:3C:D8:1C:CF:14:8A:40:50:D1:1A:EA:4A:C5:A6:5F:90:0A:42`
+1. **Get the files.** Download the module zip from [Releases](https://github.com/Tarnished-Af/FlagshipLite-A36/releases) and the [Samsung apps](#samsung-apps) from APKMirror. Put the apps in the phone's **Download** folder. Any file name is fine.
+2. **Root.** In DFRoot, turn **Automatic soft reboot** and **Start on Boot** off, then tap **Run**.
+3. **Mount module.** In KernelSU Manager, install Hybrid Mount and choose **OverlayFS**.
+4. **Flash.** In KernelSU Manager, open **Modules > Install from storage** and pick the FlagshipLite zip. It takes the apps from Download.
+5. **Soft reboot** from KernelSU Manager. Do not touch the screen until "Phone is starting" is gone.
+6. **Umount setting.** In KernelSU Manager, keep the global **Umount modules** on. Under **Superuser**, turn it off for [these 8 apps](#umount-list).
+7. **Check.** Open the module's screen. It shows every switch, and a **Download** button for any app that is still missing.
 
-## Release files
+If you add an app later, tap **Add found files** on the module screen and soft reboot again. The rest of the module works in the meantime.
 
-A build produces two files plus a checksum list in the `--out` folder:
+### Samsung apps
 
-- `FlagshipLite-A36-<version>.zip` is the KernelSU module (about 0.7 GB). It bundles `PhotoEditor` (`3.9.09.16`) but not `OfflineLanguageModel`.
-- `OfflineLanguageModel_4.0.01.19.apk` (3.13 GB) is the unchanged APKMirror file, copied next to the zip. It is needed only for offline Interpreter translation. Put it in the phone's Download folder and the module installs it, or install it yourself (tap the file, or `adb install OfflineLanguageModel_4.0.01.19.apk`). It then survives cold reboots. It is not available from Galaxy Store for the A36 ("This content isn't compatible").
-- `SHA256SUMS` lists the sha256 of both files (`sha256sum -c SHA256SUMS`).
+Search APKMirror for the package name and exact version. If there are several variants, take arm64-v8a with the size below. The module refuses a file whose size or SHA-256 differs.
 
-Whether Interpreter text translation works without `OfflineLanguageModel` has **not been tested**.
+<details>
+<summary><b>Show the 8 apps</b> (about 0.7 GB, plus the optional 3.13 GB language model)</summary>
 
-## Building the Module Zip
+| App | Package | Version | versionCode | Size | SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| Bixby Interpreter | `com.samsung.android.app.interpreter` | `1.2.15.14` | `121514000` | 30 MB | `e8a9dc63adf81c4f19e86c638bde0ea7cca62a5438cd7d9680bc3648b91078d3` |
+| HW Resource Share | `com.samsung.android.hwresourceshare` | `1.9.00.13` | `190001013` | 7 MB | `669f8b75ee873e88185edeaffcd28444a1a6dd913d919451f6f511bd9e15f325` |
+| Media Search | `com.samsung.mediasearch` | `9.0.00.11` | `900000011` | 216 MB | `c27313210c0e81101a83545e521aa3d3e79dc1d5b9ca27bd96ffb0802214ebc3` |
+| Samsung AI Core | `com.samsung.android.aicore` | `2.1.09.57` | `210957300` | 25 MB | `8b23504d5ae6e48f3b5a44e035dee99c6996422baa16b5b09b763f455ab2d546` |
+| Samsung Smart Suggestions | `com.samsung.android.smartsuggestions` | `7.3.30.7` | `733007000` | 342 MB | `b9e83520c23a492f03c2973a0505dd27046a1fa45748dacb74c966e9f4ab0da1` |
+| Semantic Search Core | `com.samsung.android.ssco` | `1.0.00.1` | `100001000` | 54 KB | `1f6c227721706779bc8ff1ef61c96fdf477ed29d0e03562d6bd954c7827b4c2c` |
+| Photo Editor | `com.sec.android.mimage.photoretouching` | `3.9.09.16` | `390916100` | 67 MB | `0fcf05f0f79c1cea1ca5871d6b22a0b3966c458529e22b37584153f026c39486` |
+| Offline Language Model | `com.samsung.android.offline.languagemodel` | `4.0.01.19` | `400119000` | 3.13 GB | `56efb95e93b31201447e0348c323e7138962e2e673ada282d4311e4668f889b2` |
 
-Developed and tested on Linux; requires POSIX `sh`, `python3`, `aapt2` (or `aapt`), and `apksigner` (or `openssl`). Options: `--apks <dir> --out <dir> [--force]`. The zip is written to `--out` as `FlagshipLite-A36-<version>.zip` (with the separate `OfflineLanguageModel` APK and `SHA256SUMS` next to it) (`FlagshipLite-A36-2.0.0-dev.zip` for this version).
+Offline Language Model is optional. Whether Interpreter text translation works without it has not been tested.
 
-```sh
-./build.sh --apks /path/to/apks --out /path/to/output
-```
+All 8 are signed with the Samsung certificate whose SHA-256 is
+`34:DF:0E:7A:9F:1C:F1:89:2E:45:C0:56:B4:97:3C:D8:1C:CF:14:8A:40:50:D1:1A:EA:4A:C5:A6:5F:90:0A:42`.
 
-To leave the APKs out and download them from the module screen instead:
+</details>
 
-```sh
-./build.sh --no-apks --out /path/to/output                              # no Samsung files at all
-```
+### Umount list
 
-See [`docs/toggles.md`](docs/toggles.md#zips-without-samsung-files) for how the module picks up the files.
-
-`build.sh` verifies every APK's `package`, `versionCode`, byte size, SHA-256, and `apksigner` certificate against [`manifest.json`](manifest.json), extracts and SHA-256 verifies the 4 `MediaSearch` `.so` libraries from `MediaSearch.apk`, generates 10 XMLs, refuses to overwrite an existing output zip unless `--force` is passed, and creates a Zip64-enabled module archive without modifying any input files. See [`docs/manifest-schema.md`](docs/manifest-schema.md) and [`docs/xml-generator.md`](docs/xml-generator.md) for schema and XML generation details.
-
-## Installation & Reboot Workflow
-
-1. **Take a backup first** before flashing or modifying system overlays.
-2. Build the module zip using `./build.sh` as shown above, then copy the resulting zip to your phone's internal storage.
-3. Ensure temporary root is active (`DFRoot -> Run`, with **Automatic soft reboot** and **Start on Boot** off), then open **KernelSU Manager > Modules > Install from storage** and select the built zip.
-4. After flashing completes, perform a **Soft Reboot** (**KernelSU Manager -> Soft Reboot**) to activate the module mounts while keeping `DFRoot` loaded.
-
-### Soft Reboot vs. Cold Reboot (Action Button)
-
-- **Soft Reboot** (**KernelSU Manager -> Soft Reboot**): Keeps `DFRoot` temporary root and KernelSU OverlayFS mounts active across the UI restart. Use this for normal reboots after module updates or configuration changes.
-- **Cold Reboot**: Clears `DFRoot` and all KernelSU mounts, booting back to stock `/system` (while `/data` changes persist).
-  - **Before a planned cold reboot:** Open **KernelSU Manager > Modules**, tap the module's **Action** button, and press **Volume Down** to confirm. This runs `module/action.sh`, which disables `com.samsung.android.smartsuggestions` for user 0, waits 11 seconds for `PackageManager` to flush `package-restrictions.xml`, syncs, and reboots cleanly without triggering the stock `Resources$NotFoundException` crash.
-  - **After a cold reboot:** Run **DFRoot -> Run**, then perform **KernelSU Manager -> Soft Reboot**. `module/boot-completed.sh` will automatically re-enable `com.samsung.android.smartsuggestions` for user 0 on the rooted boot.
-
-### Troubleshooting
-
-- A cold reboot always returns the device to stock `/system` (clearing `DFRoot` and KernelSU mounts).
-- The module can be disabled or removed in **KernelSU Manager > Modules** if an issue occurs.
-
-## Turning Features On and Off
-
-Everything is on after a fresh flash. To change that, open the module's screen in **KernelSU Manager > Modules**, or use a root shell:
-
-```sh
-F=/data/adb/modules/a36_flagship_clean/bin/a36ff
-su -c "$F list"
-su -c "$F off live_blur"
-su -c "$F check"      # after the soft reboot: does the phone match your choices?
-```
-
-Changes take effect after a **soft reboot**, which you start yourself. Choices are kept in `/data/adb/a36flagship/features.conf` and survive flashing a new version. Photo Editor and the language model are installed and removed with their features; after a factory reset, follow [these steps](docs/toggles.md#setting-up-after-a-factory-reset). See [`docs/toggles.md`](docs/toggles.md) for what each feature contains and what turning it off does to app data.
-
-## KernelSU Umount-OFF Package List
-
-Keep global **Umount modules = ON** in KernelSU Manager, and set **Umount modules = OFF** in **KernelSU Manager > Superuser** for these **8 packages** (see [`docs/umount-off.md`](docs/umount-off.md)):
+Set **Umount modules = off** for these 8 apps, or they crash because they cannot see their files. The reason is in [`docs/umount-off.md`](docs/umount-off.md).
 
 - `com.samsung.android.aicore`
 - `com.samsung.android.hwresourceshare`
@@ -124,42 +111,64 @@ Keep global **Umount modules = ON** in KernelSU Manager, and set **Umount module
 - `com.sec.android.mimage.photoretouching`
 - `com.samsung.android.visual.cloudcore`
 
-## What This Edition Changes
+## Restarting the phone
 
-- **34 AI-model files dropped (`system/etc/{ailasso,ailassomatting,inpainting,objectremoval,reflectionremoval,shadowremoval,style_transfer}`):**
-  - 30 `.tflite`/`.info` files are byte-identical to stock `A366EXXUCDZIF` and do not need to be overlaid.
-  - 2 `objectremoval` files (`12-12_PhotoEditor_ObjectEraser_v6.2.tflite`, `objecteraser.info`) and 2 `ailassomatting` files (`12-31_PhotoEditor_AILassoMatting_v7.0.tflite`, `ailassomatting.info`) are omitted; verified on SM-A366E (A366EXXUCDZIF): Object Eraser (stock v6.3) and the AI selection tool work as before.
-- **`MediaSearch` native libraries extracted from APK:** The 4 `.so` libraries (`libmediasearch.so`, `libsentencepiece.so`, `libsse_semantic.so`, `libtensorflowlite_jni.so`) are extracted directly from `lib/arm64-v8a/` inside the user's `MediaSearch.apk` into `system/priv-app/MediaSearch/lib/arm64/` and SHA-256 verified rather than pulled from a separate archive.
-- **10 XMLs generated by `build.sh`:** 4 from the APKs with `aapt2`, and 6 permission and setup lists from [`manifest.json`](manifest.json). All use public AOSP formats; none is a Samsung file. See [`docs/xml-generator.md`](docs/xml-generator.md).
-- **On-device `floating_feature.xml` patching:** No Samsung `floating_feature.xml` is stored in the repo or module zip. At flash time, `module/customize.sh` patches the phone's own `/system/etc/floating_feature.xml` using `patch/floating_feature.patch.tsv` (36 keys differing from stock `A366EXXUCDZIF`), checks that the result is well-formed with every patched key present exactly once, sets `u:object_r:system_file:s0`, and aborts the flash instead of installing a broken file.
-- **Stock-identical XMLs dropped:** 6 XML overlays identical in content to stock `A366EXXUCDZIF` (`smartsuggestions` x4, `photoretouching` x2) are omitted; only the 10 active XMLs, all generated by `build.sh`, are included.
-- **Updated `PhotoEditor` bundled via `assets/apks/`:** `PhotoEditor` (`3.9.09.16`) is staged at `assets/apks/PhotoEditor_3.9.09.16.apk` and installed to `/data/app/` on rooted boot by `module/boot-completed.sh` (never downgrading). The full `OfflineLanguageModel` (`4.0.01.19`, 3.13 GB) is a separate release file, see [Release files](#release-files).
-- **Safe cold-reboot automation, properties & SELinux setup:** `module/action.sh` disables `com.samsung.android.smartsuggestions` for user 0 before planned cold reboots so stock boot stays clean, and `module/boot-completed.sh` re-enables it on the next rooted boot and also grants missing `MediaSearch` runtime permissions (added in 1.11.2; verified by running the script by hand, boot-time execution after a cold-reboot re-root is not yet verified). `module/system.prop` is byte-identical to the upstream file (5 property lines) and enables surface blur and wide color properties, and `module/customize.sh` sets `system_file` / `system_lib_file` SELinux contexts.
+| | What happens | When |
+| --- | --- | --- |
+| **Soft reboot** (KernelSU Manager) | Root and the module stay active | After flashing or changing a switch |
+| **Normal restart** | Root is gone and the stock system comes back | Tap the module's **Action** button first |
 
-## Known Issues
+- **Before a normal restart:** tap **Action** in KernelSU Manager and press **Volume Down**. It turns off Smart Suggestions, whose stock version can crash otherwise, and then restarts the phone.
+- **After a normal restart:** run DFRoot, then soft reboot from KernelSU Manager. The module turns Smart Suggestions back on.
+- Leave a few minutes between soft reboots.
 
-- **Photo Assist needs Live blur on:** a small fix in our Live blur library lets Visual Cloud Core use the A36's own content credentials library, so no file from the Galaxy S25 Ultra is needed. The library works on `A366EXXUCDZIF` only. See [`docs/known-issues.md`](docs/known-issues.md), section 1.
-- **Lockscreen clock water-drop blur:** works with Live blur on. The big clock is invisible for a moment while it stretches after waking. See [`docs/known-issues.md`](docs/known-issues.md), section 2.
-- **Call Screening needs Live blur on:** the fix that lets the caller hear the greeting is part of our Live blur library. It works on mobile and Wi-Fi calls. See [`docs/known-issues.md`](docs/known-issues.md), section 3.
-- **Interpreter live audio needs Live blur on:** its microphone fix is in the same library. See section 7 there.
-- **Blur look:** our library imitates the color settings that One UI sends with each blur, so small differences from Galaxy S phones remain. See section 5 there.
-- **SmartSuggestions cold-reboot crash:** Booting unrooted to stock while `SmartSuggestions` `7.3.30.7` is enabled triggers a `Resources$NotFoundException`; use KernelSU Manager's **Action** button before planned cold reboots.
-- **Cold reboot resets `MediaSearch`:** it does not exist in stock, so a cold reboot removes it and its data and it is installed fresh at the next rooted boot. Natural-language Gallery search then finds only photos taken after the reset; existing photos were not re-indexed during testing; runtime permissions are re-granted by `boot-completed.sh` (verified by running the script by hand; execution at boot not yet verified). See [`docs/known-issues.md`](docs/known-issues.md), section 8.
-- **Slow start or "Process system isn't responding" with Magic Mount:** use Hybrid Mount in OverlayFS mode. See [`docs/known-issues.md`](docs/known-issues.md), section 10.
-- **Finance lock:** a soft reboot can lock a phone that is still being paid off. See section 11 there.
-- **Bundled APK auto-install testing scope:** Auto-install of the bundled `PhotoEditor` (`assets/apks/PhotoEditor_3.9.09.16.apk` via `module/boot-completed.sh`) was only tested on a phone that already had it installed.
-- **OfflineLanguageModel is a separate APK:** it is not in the module zip and must be installed by hand once; whether Interpreter text translation works without it has not been tested. See [Release files](#release-files).
+If something goes wrong, a normal restart always starts the stock system. You can then turn the module off in KernelSU Manager.
 
-See [`docs/known-issues.md`](docs/known-issues.md) for technical details and [`docs/phone-tests.md`](docs/phone-tests.md) for on-device test results.
+## Turning features on and off
+
+Everything is on after the first flash. Use the switches on the module screen, or a root shell:
+
+```sh
+F=/data/adb/modules/a36_flagship_clean/bin/a36ff
+su -c "$F list"
+su -c "$F off live_blur"
+su -c "$F check"      # after the soft reboot: does the phone match your choices?
+```
+
+Changes take effect after a soft reboot, which you start yourself. Your choices survive updates. Turning some features off also deletes the data of their app; see [`docs/toggles.md`](docs/toggles.md).
+
+## Known issues
+
+- **Big clock:** it is invisible for a moment while it stretches after waking.
+- **Glass clock on a live wallpaper:** its colors follow about half a second behind.
+- **Blur look:** small differences from Galaxy S phones remain.
+- **Call Screening button:** soon after a soft reboot a call may offer only Text Call.
+- **Gallery search:** a normal restart clears its index. Older photos were not indexed again in our tests.
+
+Details and causes are in [`docs/known-issues.md`](docs/known-issues.md). Test results are in [`docs/phone-tests.md`](docs/phone-tests.md).
+
+## How it works
+
+- **Own library:** the blur, Call Screening, Interpreter and Photo Assist fixes are our own code, in [`native/a36blur`](native/a36blur/README.md). No library from another Galaxy phone is used.
+- **Feature flags:** the module changes 36 keys in a copy of the phone's own `floating_feature.xml` while flashing. It stops if the result is not valid.
+- **Samsung apps:** they are used unchanged. 10 small XML files are generated from public Android formats; see [`docs/xml-generator.md`](docs/xml-generator.md).
+- **AI models:** the phone's own models are used.
+
+## Build it yourself
+
+You need Linux with `sh`, `python3`, `aapt2` (or `aapt`) and `apksigner` (or `openssl`).
+
+```sh
+./build.sh --no-apks --out /path/to/output                  # like the release, no Samsung files
+./build.sh --apks /path/to/apks --out /path/to/output       # Samsung apps packed in, about 0.7 GB
+```
+
+The second form checks every app against [`manifest.json`](manifest.json) (format: [`docs/manifest-schema.md`](docs/manifest-schema.md)). That zip contains Samsung apps, so keep it for your own phone and do not share it. The language model is copied next to the zip instead of into it.
 
 ## Disclaimer
 
-- **Use at your own risk.** Flashing root modules and system overlays carries a risk of bootloops, data loss, or soft-bricking; no warranty is provided.
-- **Not affiliated with Samsung.** Samsung and Galaxy are trademarks of Samsung Electronics Co., Ltd. All third-party trademarks, product names, and APKs belong to their respective owners.
-- **Do not redistribute the zip you build.** A zip built with the APKs contains Samsung apps and is for your own device only. Zips built with `--no-apks` contain no Samsung files.
+Use this at your own risk. Root modules can cause boot loops or data loss, and there is no warranty. This project is not affiliated with Samsung. Samsung and Galaxy are trademarks of Samsung Electronics Co., Ltd. Wallpapers in the screenshots belong to their artists.
 
 ## Credits
 
-Inspired by [enderbk0/a36toflagship](https://github.com/enderbk0/a36toflagship) (v1.0.7) and [ducthoe/A56-To-Flagship](https://github.com/ducthoe/A56-To-Flagship)
-
-See [`NOTICE.md`](NOTICE.md) for details.
+Inspired by [enderbk0/a36toflagship](https://github.com/enderbk0/a36toflagship) (v1.0.7) and [ducthoe/A56-To-Flagship](https://github.com/ducthoe/A56-To-Flagship). See [`NOTICE.md`](NOTICE.md) and [`LICENSE`](LICENSE).
