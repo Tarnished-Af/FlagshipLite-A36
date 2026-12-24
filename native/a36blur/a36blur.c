@@ -24,6 +24,8 @@ extern long read(int fd, void *buf, size_t n);
 extern int close(int fd);
 extern int pthread_mutex_lock(void *mutex);
 extern int pthread_mutex_unlock(void *mutex);
+extern int pthread_create(long *thread, const void *attributes, void *(*run)(void *), void *argument);
+extern int pthread_detach(long thread);
 extern void *dlopen(const char *path, int flags);
 extern void *dlsym(void *lib, const char *name);
 extern int strcmp(const char *a, const char *b);
@@ -31,6 +33,7 @@ extern int atoi(const char *s);
 extern unsigned long strtoul(const char *s, char **end, int base);
 struct time { long seconds, nanoseconds; };
 extern int clock_gettime(int clock, struct time *now);
+extern int nanosleep(const struct time *wait, struct time *left);
 extern int __system_property_get(const char *name, char *value);
 
 /* std::vector as laid out by libc++ */
@@ -134,6 +137,7 @@ static void read_floats(JNIEnv *env, jobject region, jmethodID getter, const jfi
 #define GLOW_LAYER (-1)
 #define GLOW 38              /* percent of light added to the clock digits; measured on the stock preview */
 #define GLOW_COLOR 1.55f     /* how far that light leans to the color of the wallpaper */
+#define CLOCK_LIFT 0.487f    /* added to the brightness of the wallpaper under the clock */
 #define GLOW_ALPHA 0.05f     /* and how much of the blur that hides */
 
 static struct window {
@@ -200,107 +204,213 @@ static jclass keep_class(JNIEnv *env, const char *name) {
 }
 
 /*
- * Color. One UI's curves also make colors richer, which light cannot do. But
- * light in the color of the wallpaper comes close, so this keeps how far the
- * wallpaper's average color is from gray.
+ * Color. One UI's curves also make colors richer, each spot in its own color.
+ * surfaceflinger cannot do that here, so we take a small picture of the
+ * wallpaper (live ones too), blur it, and work the colors out ourselves.
  */
-static float wallpaper[3];
-static long wallpaper_time;
-static int wallpaper_state;  /* 0: not set up, 1: ready, -1: not available */
-static jclass c_app, c_manager;
-static jmethodID m_app, m_manager, m_colors, m_all, m_entries, m_array, m_key, m_value, m_int;
+#define COLS 54
+#define ROWS 117
 
-static int setup_wallpaper(JNIEnv *env) {
-    jclass colors = (*env)->FindClass(env, "android/app/WallpaperColors"), map = colors ? (*env)->FindClass(env, "java/util/Map") : NULL;
-    jclass set = map ? (*env)->FindClass(env, "java/util/Set") : NULL, entry = set ? (*env)->FindClass(env, "java/util/Map$Entry") : NULL;
-    jclass number = entry ? (*env)->FindClass(env, "java/lang/Integer") : NULL;
-    return number && (c_app = keep_class(env, "android/app/ActivityThread")) && (c_manager = keep_class(env, "android/app/WallpaperManager")) &&
-        (m_app = (*env)->GetStaticMethodID(env, c_app, "currentApplication", "()Landroid/app/Application;")) &&
-        (m_manager = (*env)->GetStaticMethodID(env, c_manager, "getInstance", "(Landroid/content/Context;)Landroid/app/WallpaperManager;")) &&
-        (m_colors = (*env)->GetMethodID(env, c_manager, "getWallpaperColors", "(I)Landroid/app/WallpaperColors;")) &&
-        (m_all = (*env)->GetMethodID(env, colors, "getAllColors", "()Ljava/util/Map;")) &&
-        (m_entries = (*env)->GetMethodID(env, map, "entrySet", "()Ljava/util/Set;")) &&
-        (m_array = (*env)->GetMethodID(env, set, "toArray", "()[Ljava/lang/Object;")) &&
-        (m_key = (*env)->GetMethodID(env, entry, "getKey", "()Ljava/lang/Object;")) &&
-        (m_value = (*env)->GetMethodID(env, entry, "getValue", "()Ljava/lang/Object;")) &&
-        (m_int = (*env)->GetMethodID(env, number, "intValue", "()I"));
+typedef float cells[ROWS][COLS][3];
+static cells picture;                /* 0 to 1; guarded by windows_lock, like the next three */
+static int picture_version;          /* 0: no picture yet */
+static int32_t picture_size[2];
+static int capturing;
+static long picture_time;
+static int picture_state;            /* 0: not set up, 1: ready, -1: not available */
+static JavaVM *java;
+static jclass c_windows;
+static jobject argb_8888;
+static jmethodID m_windows, m_wallpaper, m_copy, m_width, m_height, m_row_bytes, m_recycle;
+static int (*bitmap_lock)(JNIEnv *env, jobject bitmap, void **pixels);
+static int (*bitmap_unlock)(JNIEnv *env, jobject bitmap);
+
+static jobject bitmap_config(JNIEnv *env, const char *name) {
+    jclass config = (*env)->FindClass(env, "android/graphics/Bitmap$Config");
+    jfieldID field = config ? (*env)->GetStaticFieldID(env, config, name, "Landroid/graphics/Bitmap$Config;") : NULL;
+    jobject value = field ? (*env)->GetStaticObjectField(env, config, field) : NULL;
+    return value ? (*env)->NewGlobalRef(env, value) : NULL;
 }
 
-/* How far a sum of colors is from gray. */
-static void away_from_gray(const float *sum, float total, float *out) {
-    float gray = (0.2126f * sum[0] + 0.7152f * sum[1] + 0.0722f * sum[2]) / total;
-    for (int c = 0; c < 3; c++) out[c] = sum[c] / total - gray;
+static int setup_picture(JNIEnv *env) {
+    jclass manager = (*env)->FindClass(env, "android/view/IWindowManager"), bitmap = manager ? (*env)->FindClass(env, "android/graphics/Bitmap") : NULL;
+    return bitmap && bitmap_lock && bitmap_unlock && !(*env)->GetJavaVM(env, &java) && (argb_8888 = bitmap_config(env, "ARGB_8888")) &&
+        (c_windows = keep_class(env, "android/view/WindowManagerGlobal")) &&
+        (m_windows = (*env)->GetStaticMethodID(env, c_windows, "getWindowManagerService", "()Landroid/view/IWindowManager;")) &&
+        (m_wallpaper = (*env)->GetMethodID(env, manager, "screenshotWallpaper", "()Landroid/graphics/Bitmap;")) &&
+        (m_copy = (*env)->GetMethodID(env, bitmap, "copy", "(Landroid/graphics/Bitmap$Config;Z)Landroid/graphics/Bitmap;")) &&
+        (m_width = (*env)->GetMethodID(env, bitmap, "getWidth", "()I")) &&
+        (m_height = (*env)->GetMethodID(env, bitmap, "getHeight", "()I")) &&
+        (m_row_bytes = (*env)->GetMethodID(env, bitmap, "getRowBytes", "()I")) &&
+        (m_recycle = (*env)->GetMethodID(env, bitmap, "recycle", "()V"));
 }
 
-static void add_color(uint32_t color, float weight, float *sum) {
-    for (int c = 0; c < 3; c++) sum[c] += weight * (float)(color >> (16 - 8 * c) & 255) / 255.0f;
+/* Averages every third pixel of each cell. */
+static void shrink(const unsigned char *pixels, int row_bytes, int w, int h, cells out) {
+    for (int y = 0; y < ROWS; y++)
+        for (int x = 0; x < COLS; x++) {
+            uint32_t sum[3] = { 0 }, n = 0;
+            for (int v = y * h / ROWS; v < (y + 1) * h / ROWS; v += 3)
+                for (int u = x * w / COLS; u < (x + 1) * w / COLS; u += 3, n++)
+                    for (int c = 0; c < 3; c++) sum[c] += pixels[v * row_bytes + u * 4 + c];
+            for (int c = 0; c < 3; c++) out[y][x][c] = n ? (float)sum[c] / (float)n / 255.0f : 0.0f;
+        }
 }
 
-/* Returns the number of colors that the system knows, or -1 without a wallpaper color. */
-static int read_wallpaper(JNIEnv *env, float *out) {
-    jobject app = (*env)->CallStaticObjectMethod(env, c_app, m_app);
-    jobject manager = app ? (*env)->CallStaticObjectMethod(env, c_manager, m_manager, app) : NULL;
-    jobject colors = manager ? (*env)->CallObjectMethod(env, manager, m_colors, 2 /* FLAG_LOCK */) : NULL;
-    if (manager && !colors && !(*env)->ExceptionCheck(env)) colors = (*env)->CallObjectMethod(env, manager, m_colors, 1 /* FLAG_SYSTEM */);
-    jobject map = colors ? (*env)->CallObjectMethod(env, colors, m_all) : NULL;
-    jobject set = map ? (*env)->CallObjectMethod(env, map, m_entries) : NULL;
-    jobjectArray entries = set ? (*env)->CallObjectMethod(env, set, m_array) : NULL;
-    jsize n = entries ? (*env)->GetArrayLength(env, entries) : 0;
-    float sum[3] = { 0 }, total = 0.0f;
-    for (jsize i = 0; i < n; i++) {
-        jobject entry = (*env)->GetObjectArrayElement(env, entries, i);
-        jobject key = entry ? (*env)->CallObjectMethod(env, entry, m_key) : NULL, value = key ? (*env)->CallObjectMethod(env, entry, m_value) : NULL;
-        if (!value) return -1;
-        uint32_t color = (uint32_t)(*env)->CallIntMethod(env, key, m_int);
-        /* The number of pixels, but 0 for all colors if the system was only told the main ones. */
-        float weight = (float)(*env)->CallIntMethod(env, value, m_int) + 1.0f;
-        add_color(color, weight, sum);
-        total += weight;
-        (*env)->DeleteLocalRef(env, value);
-        (*env)->DeleteLocalRef(env, key);
-        (*env)->DeleteLocalRef(env, entry);
+/* One pass over five cells, down or across. Three passes each way are close to a real blur of 49 pixels. */
+static void blur_pass(cells from, cells to, int down) {
+    for (int y = 0; y < ROWS; y++)
+        for (int x = 0; x < COLS; x++)
+            for (int c = 0; c < 3; c++) {
+                float sum = 0.0f;
+                for (int d = -2; d <= 2; d++) {
+                    int v = down ? y + d : y, u = down ? x : x + d;
+                    v = v < 0 ? 0 : v >= ROWS ? ROWS - 1 : v;
+                    u = u < 0 ? 0 : u >= COLS ? COLS - 1 : u;
+                    sum += from[v][u][c];
+                }
+                to[y][x][c] = sum / 5.0f;
+            }
+}
+
+/* Takes the picture. Returns 0 if there is no wallpaper to see now, -1 if that will not change. */
+static int capture(JNIEnv *env) {
+    jobject windows = (*env)->CallStaticObjectMethod(env, c_windows, m_windows);
+    jobject shot = windows && !(*env)->ExceptionCheck(env) ? (*env)->CallObjectMethod(env, windows, m_wallpaper) : NULL;
+    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionDescribe(env); (*env)->ExceptionClear(env); return -1; }
+    if (!shot) return 0;
+    jobject copy = (*env)->CallObjectMethod(env, shot, m_copy, argb_8888, (jboolean)0);
+    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); return -1; }
+    if (!copy) return 0;
+    int w = (*env)->CallIntMethod(env, copy, m_width), h = (*env)->CallIntMethod(env, copy, m_height);
+    int row_bytes = (*env)->CallIntMethod(env, copy, m_row_bytes);
+    cells *work = calloc(2, sizeof(*work));
+    unsigned char *pixels = NULL;
+    int ok = work && w >= COLS && h > w && row_bytes >= w * 4 && !bitmap_lock(env, copy, (void **)&pixels);
+    if (ok) {
+        shrink(pixels, row_bytes, w, h, work[0]);
+        bitmap_unlock(env, copy);
     }
-    if (total > 0.0f) away_from_gray(sum, total, out);
-    return colors ? n : -1;
+    (*env)->CallVoidMethod(env, copy, m_recycle);
+    (*env)->CallVoidMethod(env, shot, m_recycle);
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    if (ok) {
+        for (int i = 0; i < 6; i++) blur_pass(work[i & 1], work[~i & 1], i & 1);
+        float most = 0.0f, change = 0.0f, mean[3] = { 0 };
+        pthread_mutex_lock(windows_lock);
+        for (int y = 0; y < ROWS; y++)
+            for (int x = 0; x < COLS; x++)
+                for (int c = 0; c < 3; c++) {
+                    float v = work[0][y][x][c], d = v - picture[y][x][c];
+                    if (v > most) most = v;
+                    if (d < 0.0f) d = -d;
+                    if (d > change) change = d;
+                    mean[c] += v / (ROWS * COLS);
+                }
+        /* While the screen turns on the wallpaper can still be black. */
+        ok = most > 0.04f;
+        int changed = ok && (!picture_version || change > 0.02f);
+        if (changed) {
+            memcpy(picture, work[0], sizeof(picture));
+            picture_size[0] = w;
+            picture_size[1] = h;
+            picture_version++;
+        }
+        pthread_mutex_unlock(windows_lock);
+        if (changed) LOGI("wallpaper: %dx%d, average %.2f %.2f %.2f", w, h, (double)mean[0], (double)mean[1], (double)mean[2]);
+    }
+    free(work);
+    return ok;
 }
 
-/* Reads the wallpaper's color again if the last time is some seconds ago. */
-static void update_wallpaper(JNIEnv *env) {
+/* On its own thread, so that the lock screen does not wait for it. */
+static void *capture_thread(void *unused) {
+    (void)unused;
+    JNIEnv *env = NULL;
+    int result = 0;
+    if (!(*java)->AttachCurrentThread(java, (void *)&env, NULL)) {
+        /* Twice, because the wallpaper may be fading in. */
+        for (int i = 0; i < 2 && result >= 0; i++) {
+            if (i) nanosleep(&(struct time){ 0, 800000000 }, NULL);
+            if ((*env)->PushLocalFrame(env, 16)) break;
+            result = capture(env);
+            (*env)->PopLocalFrame(env, NULL);
+        }
+        (*java)->DetachCurrentThread(java);
+    }
+    pthread_mutex_lock(windows_lock);
+    if (result < 0) picture_state = -1;
+    capturing = 0;
+    pthread_mutex_unlock(windows_lock);
+    static int last = 1;
+    if (result < 0) LOGE("no access to the wallpaper; light is white");
+    else if (!result && last) LOGI("no picture of the wallpaper this time");
+    last = result;
+    return NULL;
+}
+
+/* Takes a new picture if the last one is some seconds old. */
+static void update_picture(JNIEnv *env) {
     struct time now = { 0 };
     clock_gettime(1 /* CLOCK_MONOTONIC */, &now);
-    if (wallpaper_state < 0 || (wallpaper_state && now.seconds - wallpaper_time < 5) || (*env)->PushLocalFrame(env, 32)) return;
-    wallpaper_time = now.seconds;
-    if (!wallpaper_state) wallpaper_state = setup_wallpaper(env) ? 1 : -1;
-    float color[3] = { 0 };
-    int n = wallpaper_state > 0 ? read_wallpaper(env, color) : -1;
-    static int last = -2;
-    if (wallpaper_state < 0) LOGE("no access to the wallpaper's color; light is white");
-    if ((*env)->ExceptionCheck(env)) n = -1;
-    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
-    (*env)->PopLocalFrame(env, NULL);
-    if (n != last || color[0] != wallpaper[0] || color[1] != wallpaper[1] || color[2] != wallpaper[2])
-        LOGI("wallpaper: %d colors, light %+.2f %+.2f %+.2f", n, (double)color[0], (double)color[1], (double)color[2]);
-    last = n;
-    memcpy(wallpaper, color, sizeof(color));
-}
-
-/* Light of the given brightness that leans to the color of the wallpaper. */
-static void wallpaper_light(float light, float strength, float *rgb) {
-    strength *= (float)setting("debug.a36blur.color", 100) / 100.0f;
-    float color[3] = { wallpaper[0], wallpaper[1], wallpaper[2] }, sum[3] = { 0 };
-    char fixed[92] = "";
-    /* A color to use instead of the wallpaper's, such as c03060. */
-    if (__system_property_get("debug.a36blur.rgb", fixed) == 6) {
-        add_color((uint32_t)strtoul(fixed, NULL, 16), 1.0f, sum);
-        away_from_gray(sum, 1.0f, color);
+    pthread_mutex_lock(windows_lock);
+    int start = !capturing && picture_state >= 0 && (!picture_state || now.seconds - picture_time >= (picture_version ? 10 : 2));
+    if (start) {
+        picture_time = now.seconds;
+        if (!picture_state) {
+            picture_state = setup_picture(env) ? 1 : -1;
+            if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+            if (picture_state < 0) LOGE("no pictures of the wallpaper; light is white");
+        }
+        long thread = 0;
+        capturing = picture_state > 0 && !pthread_create(&thread, NULL, capture_thread, NULL);
+        if (capturing) pthread_detach(thread);
     }
-    for (int c = 0; c < 3; c++) rgb[c] = clamp(light + strength * color[c], 0.0f, 1.0f);
+    pthread_mutex_unlock(windows_lock);
 }
 
-/* PIN pad buttons: as bright as light can be, in the color of the wallpaper. */
-static struct tint key_tint(float alpha) {
+/* A color to use instead of the wallpaper's, such as c03060. */
+static int fixed_color(float *rgb) {
+    char value[92] = "";
+    if (__system_property_get("debug.a36blur.rgb", value) != 6) return 0;
+    uint32_t color = (uint32_t)strtoul(value, NULL, 16);
+    for (int c = 0; c < 3; c++) rgb[c] = (float)(color >> (16 - 8 * c) & 255) / 255.0f;
+    return 1;
+}
+
+/* Light of the given brightness that leans to a color. */
+static void color_light(const float *color, float light, float strength, float *rgb) {
+    float gray = 0.2126f * color[0] + 0.7152f * color[1] + 0.0722f * color[2];
+    strength *= (float)setting("debug.a36blur.color", 100) / 100.0f;
+    for (int c = 0; c < 3; c++) rgb[c] = clamp(light + strength * (color[c] - gray), 0.0f, 1.0f);
+}
+
+/*
+ * What the clock's curve makes of a blurred color: brighter and richer, with
+ * the same hue. Measured on the stock preview with two wallpapers.
+ */
+static void clock_color(const float *in, float lift, float richness, float *out) {
+    float most = in[0], least = in[0];
+    for (int c = 1; c < 3; c++) {
+        if (in[c] > most) most = in[c];
+        if (in[c] < least) least = in[c];
+    }
+    float light = lift + 1.445f * most, span = most - least;
+    float s = most > 0.0f ? span / most : 0.0f, half = __builtin_elementwise_sqrt(s);
+    /* s to the power of 0.625 */
+    float rich = clamp(0.93f * richness * half * __builtin_elementwise_sqrt(__builtin_elementwise_sqrt(half)), 0.0f, 1.0f);
+    for (int c = 0; c < 3; c++) out[c] = clamp(light * (1.0f - (span > 0.0f ? (most - in[c]) / span : 0.0f) * rich), 0.0f, 1.0f);
+}
+
+/* PIN pad buttons: as bright as light can be, in the color of the wallpaper there. */
+static struct tint key_tint(const int32_t *rect, float alpha) {
     struct tint t = { .alpha = alpha };
-    wallpaper_light(0.4f, KEYS_COLOR, t.rgb);
+    float color[3] = { 0 };
+    if (!fixed_color(color) && picture_version) {
+        int x = (rect[0] + rect[2]) / 2 * COLS / picture_size[0], y = (rect[1] + rect[3]) / 2 * ROWS / picture_size[1];
+        if (x >= 0 && x < COLS && y >= 0 && y < ROWS) memcpy(color, picture[y][x], sizeof(color));
+    }
+    color_light(color, 0.4f, KEYS_COLOR, t.rgb);
     float most = t.rgb[0] > t.rgb[1] ? t.rgb[0] : t.rgb[1];
     if (t.rgb[2] > most) most = t.rgb[2];
     for (int c = 0; c < 3; c++) t.rgb[c] = most > 0.0f ? t.rgb[c] / most : 1.0f;
@@ -403,26 +513,57 @@ static void apply(jlong tx, jlong surface, struct blur_region *r, int count) {
 
 /*
  * Glow. The clock's curve makes it much brighter, and a gray layer cannot have
- * the clock's shape. So we draw the shape ourselves into a small picture whose
- * color is brighter than its transparency allows. Drawn over the blur this
- * adds light and keeps the color. It also smooths the edges of the boxes.
+ * the clock's shape. So we draw the shape ourselves, in the colors that the
+ * curve makes of the wallpaper behind it. Without a picture of the wallpaper
+ * it gets a color that is brighter than its transparency allows, which adds
+ * light to the blur. Both also smooth the edges of the boxes.
  */
 struct buffer_info { uint32_t width, height, layers, format; uint64_t usage; uint32_t stride, reserved0; uint64_t reserved1; };
 
-static int (*bitmap_lock)(JNIEnv *env, jobject bitmap, void **pixels);
-static int (*bitmap_unlock)(JNIEnv *env, jobject bitmap);
 static void *(*buffer_from_java)(JNIEnv *env, jobject buffer);
 static void (*buffer_describe)(const void *buffer, struct buffer_info *info);
 static int (*buffer_lock)(void *buffer, uint64_t usage, int32_t fence, const void *rect, void **pixels);
 static int (*buffer_unlock)(void *buffer, int32_t *fence);
 static jclass c_bitmap, c_canvas, c_paint, c_buffer;
 static jobject alpha_8;
-static jmethodID m_new_bitmap, m_row_bytes, m_recycle, m_new_canvas, m_translate, m_draw_path, m_new_paint, m_new_buffer, m_close_buffer;
+static jmethodID m_new_bitmap, m_new_canvas, m_translate, m_draw_path, m_new_paint, m_new_buffer, m_close_buffer;
 static jmethodID s_set_buffer, s_set_position;
 static int glow_ready, logged_glow;
 
-/* Copies the coverage of the path into pixels of the given color. */
-static int fill_buffer(JNIEnv *env, jobject bitmap, int row_bytes, jobject java_buffer, int w, int h, const float *light) {
+struct paint {
+    int local;             /* 1: colors from the picture, 0: the same light everywhere */
+    float light[3];
+    float lift, richness;
+    int32_t x, y;          /* where the buffer is on the screen */
+};
+
+/* The path in the colors of the picture; from is its coverage. */
+static void paint_picture(const unsigned char *from, int row_bytes, uint32_t *to, uint32_t stride, int w, int h, const struct paint *p) {
+    static cells colors;   /* guarded by windows_lock */
+    for (int y = 0; y < ROWS; y++)
+        for (int x = 0; x < COLS; x++) clock_color(picture[y][x], p->lift, p->richness, colors[y][x]);
+    float across = (float)COLS / (float)picture_size[0], down = (float)ROWS / (float)picture_size[1];
+    for (int y = 0; y < h; y++) {
+        float v = clamp(((float)(p->y + y) + 0.5f) * down - 0.5f, 0.0f, ROWS - 1.001f);
+        int v0 = (int)v;
+        float row[COLS][3];
+        for (int x = 0; x < COLS; x++)
+            for (int c = 0; c < 3; c++) row[x][c] = colors[v0][x][c] + (v - (float)v0) * (colors[v0 + 1][x][c] - colors[v0][x][c]);
+        for (int x = 0; x < w; x++) {
+            uint32_t cover = from[y * row_bytes + x], pixel = cover << 24;
+            if (cover) {
+                float u = clamp(((float)(p->x + x) + 0.5f) * across - 0.5f, 0.0f, COLS - 1.001f);
+                int u0 = (int)u;
+                for (int c = 0; c < 3; c++)
+                    pixel |= (uint32_t)((float)cover * (row[u0][c] + (u - (float)u0) * (row[u0 + 1][c] - row[u0][c])) + 0.5f) << (8 * c);
+            }
+            to[(uint32_t)y * stride + (uint32_t)x] = pixel;
+        }
+    }
+}
+
+/* Copies the coverage of the path into colored pixels. */
+static int fill_buffer(JNIEnv *env, jobject bitmap, int row_bytes, jobject java_buffer, int w, int h, const struct paint *p) {
     void *buffer = buffer_from_java(env, java_buffer);
     struct buffer_info info = { 0 };
     unsigned char *from = NULL;
@@ -433,10 +574,11 @@ static int fill_buffer(JNIEnv *env, jobject bitmap, int row_bytes, jobject java_
         uint32_t pixel[256];
         for (int i = 0; i < 256; i++) {
             pixel[i] = (uint32_t)((float)i * GLOW_ALPHA + 0.5f) << 24;
-            for (int c = 0; c < 3; c++) pixel[i] |= (uint32_t)((float)i * light[c] + 0.5f) << (8 * c);
+            for (int c = 0; c < 3; c++) pixel[i] |= (uint32_t)((float)i * p->light[c] + 0.5f) << (8 * c);
         }
         buffer_describe(buffer, &info);
-        for (int y = 0; y < h; y++)
+        if (p->local) paint_picture(from, row_bytes, to, info.stride, w, h, p);
+        else for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++) to[(uint32_t)y * info.stride + (uint32_t)x] = pixel[from[y * row_bytes + x]];
         ok = !buffer_unlock(buffer, NULL);
     }
@@ -445,7 +587,7 @@ static int fill_buffer(JNIEnv *env, jobject bitmap, int row_bytes, jobject java_
 }
 
 /* Returns a HardwareBuffer with the shape, or NULL. */
-static jobject draw_glow(JNIEnv *env, const struct shape *g, int w, int h, const float *light) {
+static jobject draw_glow(JNIEnv *env, const struct shape *g, int w, int h, const struct paint *p) {
     jobject bitmap = (*env)->CallStaticObjectMethod(env, c_bitmap, m_new_bitmap, w, h, alpha_8);
     jobject canvas = bitmap ? (*env)->NewObject(env, c_canvas, m_new_canvas, bitmap) : NULL;
     jobject paint = canvas ? (*env)->NewObject(env, c_paint, m_new_paint, 1 /* ANTI_ALIAS_FLAG */) : NULL;
@@ -457,7 +599,7 @@ static jobject draw_glow(JNIEnv *env, const struct shape *g, int w, int h, const
     jobject buffer = (*env)->CallStaticObjectMethod(env, c_buffer, m_new_buffer, w, h, FORMAT_RGBA, 1,
                                                     (jlong)0x920 /* CPU_WRITE_RARELY, GPU_SAMPLED_IMAGE, COMPOSER_OVERLAY */);
     if ((*env)->ExceptionCheck(env) || !buffer) return NULL;
-    int ok = fill_buffer(env, bitmap, row_bytes, buffer, w, h, light);
+    int ok = fill_buffer(env, bitmap, row_bytes, buffer, w, h, p);
     (*env)->CallVoidMethod(env, bitmap, m_recycle);
     if (ok && !(*env)->ExceptionCheck(env)) return buffer;
     (*env)->ExceptionClear(env);
@@ -471,13 +613,20 @@ static void show_glow(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct w
     int width = g->bounds.right - g->bounds.left + 2, height = g->bounds.bottom - g->bounds.top + 2;
     int wanted = glow_ready && g->path && g->lifted && percent > 0 && width <= 2400 && height <= 2400;
     if (wanted) {
-        float light[3];
-        wallpaper_light((float)percent / 100.0f, GLOW_COLOR * (float)percent / GLOW, light);
-        uint64_t key = g->key;
-        for (int c = 0; c < 3; c++) key = key * 257 + (uint64_t)(light[c] * 255.0f) + 1;
+        struct paint p = { .x = g->bounds.left - 1 + g->dx, .y = g->bounds.top - 1 + g->dy };
+        float color[3] = { 0 }, strength = (float)percent / GLOW;
+        int richness = setting("debug.a36blur.color", 100);
+        p.local = !fixed_color(color) && picture_version && richness > 0;
+        p.lift = CLOCK_LIFT * strength;
+        p.richness = (float)richness / 100.0f;
+        color_light(color, (float)percent / 100.0f, GLOW_COLOR * strength, p.light);
+        uint64_t key = g->key * 257 + (uint64_t)(p.local ? picture_version : 0);
+        key = (key * 257 + (uint64_t)percent) * 1009 + (uint64_t)richness;
+        if (p.local) key = (key * 4099 + (uint64_t)p.x) * 4099 + (uint64_t)p.y;
+        for (int c = 0; c < 3; c++) key = key * 257 + (uint64_t)(p.light[c] * 255.0f) + 1;
         if (key != w->glow_key) {
             w->glow_key = 0;
-            jobject buffer = draw_glow(env, g, width, height, light);
+            jobject buffer = draw_glow(env, g, width, height, &p);
             if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
             if (buffer && have_layer(env, sc_class, tx, sc, &w->glow, GLOW_LAYER, FORMAT_RGBA, FX_SURFACE_BUFFER)) {
                 (*env)->CallStaticVoidMethod(env, sc_class, s_set_buffer, tx, w->glow, buffer, (jlong)0, NULL);
@@ -488,9 +637,9 @@ static void show_glow(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct w
             if (!w->glow_key) {
                 glow_ready = 0;
                 LOGE("cannot draw the glow; it is off");
-            } else if (!logged_glow) {
-                logged_glow = 1;
-                LOGI("glow: %dx%d, light %.2f %.2f %.2f", width, height, (double)light[0], (double)light[1], (double)light[2]);
+            } else if (logged_glow <= p.local) {
+                logged_glow = p.local + 1;
+                LOGI("glow: %dx%d, %s, light %.2f %.2f %.2f", width, height, p.local ? "colors of the wallpaper" : "one color", (double)p.light[0], (double)p.light[1], (double)p.light[2]);
             }
         }
     }
@@ -513,7 +662,7 @@ static int draw_behind(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct 
 
     int keypad = 0;
     for (int i = 1; i < whole && !keypad; i++) keypad = is_key(r, i);
-    if (behind && (keypad || shape->lifted)) update_wallpaper(env);
+    if (behind && (keypad || shape->lifted)) update_picture(env);
 
     pthread_mutex_lock(windows_lock);
     int done = 0;
@@ -528,7 +677,7 @@ static int draw_behind(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct 
                 if (keypad && is_key(r, i)) {
                     /* Same blur as the background, so the button has its color. */
                     r[i].radius = r[0].radius;
-                    t = key_tint(light);
+                    t = key_tint(r[i].rect, light);
                 } else if (is_background(&r[i])) {
                     t = background_tint(&r[i]);
                     /* This looked too dark on the PIN pad. */
@@ -671,10 +820,7 @@ static int setup_glow(JNIEnv *env, jclass sc_class) {
     *(void **)&buffer_unlock = dlsym(window, "AHardwareBuffer_unlock");
     if (!bitmap_lock || !bitmap_unlock || !buffer_from_java || !buffer_describe || !buffer_lock || !buffer_unlock) return 0;
 
-    jclass config = (*env)->FindClass(env, "android/graphics/Bitmap$Config");
-    jfieldID field = config ? (*env)->GetStaticFieldID(env, config, "ALPHA_8", "Landroid/graphics/Bitmap$Config;") : NULL;
-    jobject value = field ? (*env)->GetStaticObjectField(env, config, field) : NULL;
-    return value && (alpha_8 = (*env)->NewGlobalRef(env, value)) &&
+    return (alpha_8 = bitmap_config(env, "ALPHA_8")) &&
         (c_bitmap = keep_class(env, "android/graphics/Bitmap")) &&
         (c_canvas = keep_class(env, "android/graphics/Canvas")) &&
         (c_paint = keep_class(env, "android/graphics/Paint")) &&
