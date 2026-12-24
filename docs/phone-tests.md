@@ -60,6 +60,7 @@ Version 2.0.0 no longer uses any of these Galaxy S25 Ultra libraries.
 - **2.0.0-dev21:** AI edits work with the A36's own C2PA library: a Generative edit saved as a copy contains the record. "Process system isn't responding" appeared after the soft reboot; the logs show the same message after 3 earlier soft reboots that day (Known Issues, last section).
 - **2.0.0-dev21 on Hybrid Mount 6.3.0 (OverlayFS):** `a36ff check` reports no differences, our library is loaded in SystemUI and `system_server`, and the maintainer reports that all features work. The soft reboot is fast and shows no message.
 - **2.0.0:** same code as 2.0.0-dev21; only the version number differs.
+- **2.0.1-dev1:** the clock no longer disappears on waking: it comes plain and then fills with color, best with `waiting 35`. The app drawer has real blur again without Good Lock Home Up, but it and the home screen edit looked too heavy; `scale 25`, `tint 55` and `cards 0` look right there, `cards 60` for notifications.
 - **2.0.0-dev:** flash over 1.11.2, and turning Animations, Live blur and Now Brief off, passed.
 
 ## Summary

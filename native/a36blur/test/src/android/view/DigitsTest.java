@@ -34,7 +34,7 @@ class DigitsTest {
         TintTest.draw(601, TintTest.card(1, 0));
         TintTest.check(clear.under() == 0, "another window does not matter");
         glass(false);
-        TintTest.check(clear.under() == 0x7fffeedd && clear.redraws == 1, "color under clear digits without glass");
+        TintTest.check(clear.under() == 0x59ffeedd && clear.redraws == 1, "color under clear digits without glass");
         TintTest.check(strong.under() == 0 && strong.redraws == 0, "digits that are visible keep their look");
         TintTest.check(date.getPaint().filter == null && date.redraws == 0, "other text keeps its look");
         glass(false);
@@ -57,10 +57,10 @@ class DigitsTest {
         glass(true);
         TintTest.sleep(900);
         glass(false);
-        TintTest.check(next.under() == 0x7f000000, "new digits are found");
+        TintTest.check(next.under() == 0x59000000, "new digits are found");
         glass(true);
         glass(false);
-        TintTest.check(next.under() == 0x7f000000 && next.redraws == 3, "and work every time");
+        TintTest.check(next.under() == 0x59000000 && next.redraws == 3, "and work every time");
         System.out.println("digits ok");
     }
 }

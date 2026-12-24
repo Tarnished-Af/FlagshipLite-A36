@@ -1086,7 +1086,7 @@ static int setup_shapes(JNIEnv *env) {
  * the color, and it leaves opaque digits, as in Always On Display, alone.
  */
 #define MAX_DIGITS 24
-#define WAITING 50           /* percent; what One UI's own fade to glass starts from */
+#define WAITING 35           /* percent; chosen on the phone. One UI's own fade to glass starts from 50 */
 #define FAINT 64             /* digits on glass with less alpha than this need it */
 
 static struct digit { jweak view; jobject filter; uint32_t color; } digits[MAX_DIGITS];
