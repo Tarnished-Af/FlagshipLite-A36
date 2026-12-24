@@ -50,6 +50,7 @@
 - **2.0.0-dev12:** clock in the colors of a layered live wallpaper, purple to orange like the stock preview; the picture took under half a second.
 - **2.0.0-dev12:** PIN buttons look good. The home screen edit look is the same as on S series phones. While the big clock stretches on the lock screen it is invisible until the animation ends.
 - **2.0.0-dev12:** good with a still wallpaper; with a moving live wallpaper the clock keeps its first colors.
+- **2.0.0-dev14:** Interpreter live audio works. The clock follows a moving live wallpaper, but its colors change in visible jumps. The big clock is still invisible while it stretches (still wallpaper): the log shows that One UI sends no clock shape for 0.5 to 0.9 seconds after waking.
 - **2.0.0-dev:** flash over 1.11.2, and turning Animations, Live blur and Now Brief off, passed.
 
 ## Summary
