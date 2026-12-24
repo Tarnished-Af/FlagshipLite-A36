@@ -2,6 +2,9 @@ package android.media;
 
 public class AudioSystem {
     public static native int setParameters(String keyValuePairs);
+    public static native int setPhoneState(int state, int uid);
+    public static native int lastState();
+    public static native void screening(int on);
     /** What reached the audio server, and what it answers next. */
     public static native String last();
     public static native void answer(int status);
@@ -18,6 +21,16 @@ public class AudioSystem {
         check("g_interpreter_mode=0", "g_interpreter_mode=0", 0);
         check("g_interpreter=2;x=\u00fc", "g_interpreter=2;x=\u00fc", 1);
         check(null, "", 100);
+        answer(0);
+        for (int on = 0; on < 2; on++) {
+            screening(on);
+            for (int state = 0; state < 7; state++)
+                if (setPhoneState(state, 1000) != 0 || lastState() != (on == 1 && state == 4 ? 2 : state)) throw new AssertionError("phone state " + state);
+        }
+        answer(-32);
+        if (setPhoneState(2, 1000) != 100) throw new AssertionError("audio server died");
+        answer(-22);
+        if (setPhoneState(2, 1000) != 1) throw new AssertionError("phone state failed");
         System.out.println("audio ok");
     }
 }
