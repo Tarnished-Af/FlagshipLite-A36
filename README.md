@@ -7,7 +7,7 @@ Inspired by [enderbk0/a36toflagship](https://github.com/enderbk0/a36toflagship) 
 A KernelSU module for the Samsung Galaxy A36 5G (`SM-A366E`, `A366EXXUCDZIF`, One UI 9 / Android 17) that enables Galaxy AI features (Photo Assist, Now Brief, Interpreter text translation, natural-language Gallery search), live blur, HighEnd launcher animations and AOD fullscreen. Each feature has its own on/off switch (see [Turning Features On and Off](#turning-features-on-and-off)). Version 2.0.0-dev: the switches have **not been tested on a phone yet**; the last phone-tested release is 1.11.3. Tested items are listed in [`docs/phone-tests.md`](docs/phone-tests.md).
 
 > **No Samsung files are included in this repository.**
-> This repository contains only the module scripts (`module/`), `build.sh`, `tests/`, documentation (`docs/`), `patch/floating_feature.patch.tsv`, and `manifest.json` describing the required external Samsung APKs and hash-verified donor firmware files.
+> This repository contains only the module scripts (`module/`), `build.sh`, `tests/`, documentation (`docs/`), `patch/floating_feature.patch.tsv`, and `manifest.json` describing the required external Samsung APKs and a hash-verified donor firmware library.
 
 ## Device, Firmware & Requirements
 
@@ -45,17 +45,11 @@ samloader check-update -m SM-S938B -r INS --all
 samloader download -m SM-S938B -r INS -v "S938BXXUCDZIF/S938BOXMCDZIF/S938BXXUCDZIF/S938BXXUCDZIF" -d <dir>
 ```
 
-(Check `samloader download --help` if unsure.) Extract the 7 files below from the `system` partition and put them in any folder (nested subdirectories or arbitrary filenames are fine; `build.sh --donor-dir` finds them recursively by size and SHA-256). Samsung may remove old builds from its servers, so the hashes are the contract; any firmware that yields the same hashes works. See [`docs/donor-firmware.md#extracting-the-10-files-linux`](docs/donor-firmware.md#extracting-the-10-files-linux) for the Linux extraction steps and [`docs/donor-firmware.md`](docs/donor-firmware.md) for donor comparison details.
+(Check `samloader download --help` if unsure.) Extract the file below from the `system` partition and put it in any folder (nested subdirectories or arbitrary filenames are fine; `build.sh --donor-dir` finds it recursively by size and SHA-256). Samsung may remove old builds from its servers, so the hashes are the contract; any firmware that yields the same hashes works. See [`docs/donor-firmware.md#extracting-the-file-linux`](docs/donor-firmware.md#extracting-the-file-linux) for the Linux extraction steps and [`docs/donor-firmware.md`](docs/donor-firmware.md) for donor comparison details.
 
 | Module Path | Size (bytes) | SHA-256 |
 | --- | --- | --- |
 | `system/lib64/libC2paDps.camera.samsung.so` | `10556560` | `25c8265fa1419ca446fdf52d114a430b870bdb38d8617b3a3215e66941a63d6e` |
-| `system/etc/permissions/privapp-permissions-com.samsung.android.aicore.xml` | `508` | `2869c5b76787f90c5b3c12a6780912bc20b0541602694c8fd0fc8ae4c029a18b` |
-| `system/etc/permissions/privapp-permissions-com.samsung.android.app.interpreter.xml` | `622` | `d08fe8d6b9134c4c694c0205fc86cb1617aba12f11218d1cc415b537ffa2b742` |
-| `system/etc/permissions/privapp-permissions-com.samsung.android.hwresourceshare.xml` | `2760` | `f533373ad897ba844be71273ea74cf1b826c6ccf0f446048498a8f3e609db6ab` |
-| `system/etc/permissions/privapp-permissions-com.samsung.mediasearch.xml` | `1616` | `0e1981b706b25cf5c20eda8b7691e08eeaefa47ae6103f529baea8ffd89212ef` |
-| `system/etc/permissions/signature-permissions-com.samsung.android.app.interpreter.xml` | `870` | `32ef516780a5d071f14c299dc3972964a12cb57491182499b49824bb5e21ed7f` |
-| `system/etc/sysconfig/preinstalled-packages-com.samsung.android.hwresourceshare.xml` | `436` | `11cff3228125df48fa4f8f5d99e0f8175899400404261da7cd301bdc97bff6cf` |
 
 ### 2. Required Samsung APKs
 
@@ -98,13 +92,13 @@ Developed and tested on Linux; requires POSIX `sh`, `python3`, `aapt2` (or `aapt
 To leave the APKs out and download them from the module screen instead:
 
 ```sh
-./build.sh --no-apks --donor-dir /path/to/donor --out /path/to/output   # firmware files included
+./build.sh --no-apks --donor-dir /path/to/donor --out /path/to/output   # firmware library included
 ./build.sh --no-apks --out /path/to/output                              # no Samsung files at all
 ```
 
 See [`docs/toggles.md`](docs/toggles.md#zips-without-samsung-files) for how the module picks up the files.
 
-`build.sh` verifies every APK's `package`, `versionCode`, byte size, SHA-256, and `apksigner` certificate against [`manifest.json`](manifest.json), extracts and SHA-256 verifies the 4 `MediaSearch` `.so` libraries from `MediaSearch.apk`, generates the 4 reproducible XMLs with `aapt2`, verifies the 10 donor files inside `--donor-dir` against [`manifest.json`](manifest.json), refuses to overwrite an existing output zip unless `--force` is passed, and creates a Zip64-enabled module archive without modifying any input files. See [`docs/manifest-schema.md`](docs/manifest-schema.md) and [`docs/xml-generator.md`](docs/xml-generator.md) for schema and XML generation details.
+`build.sh` verifies every APK's `package`, `versionCode`, byte size, SHA-256, and `apksigner` certificate against [`manifest.json`](manifest.json), extracts and SHA-256 verifies the 4 `MediaSearch` `.so` libraries from `MediaSearch.apk`, generates 10 XMLs, verifies the donor library inside `--donor-dir` against [`manifest.json`](manifest.json), refuses to overwrite an existing output zip unless `--force` is passed, and creates a Zip64-enabled module archive without modifying any input files. See [`docs/manifest-schema.md`](docs/manifest-schema.md) and [`docs/xml-generator.md`](docs/xml-generator.md) for schema and XML generation details.
 
 ## Installation & Reboot Workflow
 
@@ -157,15 +151,15 @@ Keep global **Umount modules = ON** in KernelSU Manager, and set **Umount module
   - 30 `.tflite`/`.info` files are byte-identical to stock `A366EXXUCDZIF` and do not need to be overlaid.
   - 2 `objectremoval` files (`12-12_PhotoEditor_ObjectEraser_v6.2.tflite`, `objecteraser.info`) and 2 `ailassomatting` files (`12-31_PhotoEditor_AILassoMatting_v7.0.tflite`, `ailassomatting.info`) are omitted; verified on SM-A366E (A366EXXUCDZIF): Object Eraser (stock v6.3) and the AI selection tool work as before.
 - **`MediaSearch` native libraries extracted from APK:** The 4 `.so` libraries (`libmediasearch.so`, `libsentencepiece.so`, `libsse_semantic.so`, `libtensorflowlite_jni.so`) are extracted directly from `lib/arm64-v8a/` inside the user's `MediaSearch.apk` into `system/priv-app/MediaSearch/lib/arm64/` and SHA-256 verified rather than pulled from a separate archive.
-- **4 XMLs generated from APKs:** `default-permissions-com.samsung.mediasearch.xml` and `preinstalled-packages-com.samsung.{android.aicore,android.app.interpreter,mediasearch}.xml` are generated by `build.sh` using `aapt2` and fixed AOSP templates.
+- **10 XMLs generated by `build.sh`:** 4 from the APKs with `aapt2`, and 6 permission and setup lists from [`manifest.json`](manifest.json). All use public AOSP formats; none is a Samsung file. See [`docs/xml-generator.md`](docs/xml-generator.md).
 - **On-device `floating_feature.xml` patching:** No Samsung `floating_feature.xml` is stored in the repo or module zip. At flash time, `module/customize.sh` patches the phone's own `/system/etc/floating_feature.xml` using `patch/floating_feature.patch.tsv` (36 keys differing from stock `A366EXXUCDZIF`), checks that the result is well-formed with every patched key present exactly once, sets `u:object_r:system_file:s0`, and aborts the flash instead of installing a broken file.
-- **Stock-identical XMLs dropped:** 6 XML overlays identical in content to stock `A366EXXUCDZIF` (`smartsuggestions` x4, `photoretouching` x2) are omitted; only the 10 active XMLs (`4` generated + `6` donor) are included.
+- **Stock-identical XMLs dropped:** 6 XML overlays identical in content to stock `A366EXXUCDZIF` (`smartsuggestions` x4, `photoretouching` x2) are omitted; only the 10 active XMLs, all generated by `build.sh`, are included.
 - **Updated `PhotoEditor` bundled via `assets/apks/`:** `PhotoEditor` (`3.9.09.16`) is staged at `assets/apks/PhotoEditor_3.9.09.16.apk` and installed to `/data/app/` on rooted boot by `module/boot-completed.sh` (never downgrading). The full `OfflineLanguageModel` (`4.0.01.19`, 3.13 GB) is a separate release file, see [Release files](#release-files).
 - **Safe cold-reboot automation, properties & SELinux setup:** `module/action.sh` disables `com.samsung.android.smartsuggestions` for user 0 before planned cold reboots so stock boot stays clean, and `module/boot-completed.sh` re-enables it on the next rooted boot and also grants missing `MediaSearch` runtime permissions (added in 1.11.2; verified by running the script by hand, boot-time execution after a cold-reboot re-root is not yet verified). `module/system.prop` is byte-identical to the upstream file (5 property lines) and enables surface blur and wide color properties, and `module/customize.sh` sets `system_file` / `system_lib_file` SELinux contexts.
 
 ## Known Issues
 
-- **Donor firmware dependency:** 7 files come from the Galaxy S25 Ultra (`SM-S938B`, `S938BXXUCDZIF`) donor firmware, hash-verified (`libC2paDps.camera.samsung.so` and 6 XML configs). Live blur needs none of them: it uses our own code in [`native/a36blur`](native/a36blur/README.md) and works on `A366EXXUCDZIF` only.
+- **Donor firmware dependency:** one file, `libC2paDps.camera.samsung.so` (Photo Assist), comes from the Galaxy S25 Ultra (`SM-S938B`, `S938BXXUCDZIF`) firmware, hash-verified. Live blur uses our own code in [`native/a36blur`](native/a36blur/README.md) and works on `A366EXXUCDZIF` only.
 - **Lockscreen clock water-drop blur:** works with Live blur on. The big clock is invisible for a moment while it stretches after waking. See [`docs/known-issues.md`](docs/known-issues.md), section 2.
 - **Call Screening needs Live blur on:** the fix that lets the caller hear the greeting is part of our Live blur library. It works on mobile and Wi-Fi calls. See [`docs/known-issues.md`](docs/known-issues.md), section 3.
 - **Interpreter live audio needs Live blur on:** its microphone fix is in the same library. See section 7 there.

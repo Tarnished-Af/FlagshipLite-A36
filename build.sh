@@ -10,11 +10,10 @@
 #   - mediasearch_libs (4): .so libraries extracted directly from
 #       lib/arm64-v8a/ inside the verified MediaSearch APK and checked by
 #       size and sha256
-#   - generated_xmls (4): XML configs generated from verified APKs using
-#       aapt2/aapt and fixed AOSP XML templates
+#   - generated_xmls (10): XML configs in AOSP formats: 4 from the verified
+#       APKs using aapt2/aapt, 6 from lists in the manifest
 #   - own: files built from this repo (native/), verified by size and sha256
-#   - donor: donor firmware identity plus files (7: 1 system/lib64/*.so +
-#       6 XMLs) matched recursively in --donor-dir by size and sha256
+#   - donor: donor firmware identity plus files (1 system/lib64/*.so) matched recursively in --donor-dir by size and sha256
 #
 # Dependencies (Linux):
 #   - POSIX sh
@@ -56,7 +55,7 @@ Options:
                         is verified and copied unchanged into --out next to the
                         zip (not packed into it); if missing, the zip is still
                         built and a notice is printed.
-  --donor-dir <dir>     Directory searched recursively for 1 lib64 lib and 6 XMLs
+  --donor-dir <dir>     Directory searched recursively for 1 lib64 library
                         from donor firmware (matched by size + sha256)
   --out <dir>           Output directory: module zip, optional separate APK and
                         SHA256SUMS
@@ -485,7 +484,23 @@ def generate_preinstalled_packages_xml(apk_path, expected_pkg):
     return preinstalled_packages_xml(badging[0])
 
 
-def preinstalled_packages_xml(pkg):
+def permission_list_xml(kind, pkg, perms):
+    if kind not in ("privapp-permissions", "signature-permissions"):
+        raise RuntimeError(f"Unknown permission list '{kind}' for {pkg}")
+    q = {'"': "&quot;"}
+    xml_text = (
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        "<permissions>\n"
+        f'    <{kind} package="{xml_escape(pkg, q)}">\n'
+        + "".join(f'        <permission name="{xml_escape(p, q)}" />\n' for p in perms)
+        + f"    </{kind}>\n"
+        "</permissions>\n"
+    )
+    ET.fromstring(xml_text)
+    return xml_text.encode("utf-8")
+
+
+def preinstalled_packages_xml(pkg, allow=()):
     pkg_attr = xml_escape(pkg, {'"': "&quot;"})
     xml_text = (
         '<?xml version="1.0" encoding="utf-8"?>\n'
@@ -494,7 +509,8 @@ def preinstalled_packages_xml(pkg):
         '        <install-in user-type="FULL" />\n'
         '        <install-in user-type="PROFILE" />\n'
         "    </install-in-user-type>\n"
-        "</config>\n"
+        + "".join(f'    <{tag} package="{pkg_attr}" />\n' for tag in allow)
+        + "</config>\n"
     )
     ET.fromstring(xml_text)
     return xml_text.encode("utf-8")
@@ -511,7 +527,7 @@ for entry in own_spec:
     own_blobs.append((entry["path"], raw))
 print(f"[OK] Verified {len(own_blobs)} file(s) built from this repo")
 
-# 1. Index and verify the 7 donor files in --donor-dir by size + sha256 (ignoring filenames)
+# 1. Index and verify the donor file in --donor-dir by size + sha256 (ignoring filenames)
 if not donor_dir:
     donor_spec = []
     print("[NOTICE] No --donor-dir: the module will ask for the firmware files.")
@@ -708,18 +724,21 @@ except Exception as exc:
     sys.stderr.write(f"ERROR: {exc}\n")
     sys.exit(1)
 
-# 4. Generate the 4 reproducible XMLs from the verified APKs using aapt2/aapt
+# 4. Generate the 10 XMLs: 4 from the verified APKs using aapt2/aapt, 6 from lists in the manifest
 generated_xml_blobs = []
 try:
     for entry in gen_xmls_spec:
         dest_path = entry["path"]
         gen_kind = entry["generator"]
         apk_pkg = entry["apk_package"]
-        if no_apks:
+        if gen_kind == "permission_list":
+            generated_xml_blobs.append((dest_path, permission_list_xml(entry["list"], apk_pkg, entry["permissions"])))
+            continue
+        if no_apks or entry.get("allow"):
             if gen_kind == "aapt2_dangerous_permissions":
                 raw = default_permissions_xml(apk_pkg, entry["permissions"])
             else:
-                raw = preinstalled_packages_xml(apk_pkg)
+                raw = preinstalled_packages_xml(apk_pkg, entry.get("allow", ()))
             generated_xml_blobs.append((dest_path, raw))
             continue
         apk_path = resolved_by_pkg.get(apk_pkg)
@@ -732,7 +751,7 @@ try:
         else:
             raise RuntimeError(f"Unknown XML generator '{gen_kind}' for {dest_path}")
         generated_xml_blobs.append((dest_path, raw))
-    print(f"[OK] Generated {len(generated_xml_blobs)} XML files" + ("" if no_apks else f" from verified APKs ({aapt_bin})"))
+    print(f"[OK] Generated {len(generated_xml_blobs)} XML files")
 except Exception as exc:
     sys.stderr.write(f"ERROR: {exc}\n")
     sys.exit(1)
@@ -792,7 +811,7 @@ try:
         def packed(rel_path):
             return "payload/" + rel_path if rel_path.startswith("system/") else rel_path
 
-        # Write verified donor payload (1 lib64 + 6 XMLs)
+        # Write verified donor payload (1 lib64)
         for rel_path, src_path in resolved_donor:
             zi = zipfile.ZipInfo(packed(rel_path))
             zi.external_attr = (0o100000 | 0o644) << 16
@@ -805,7 +824,7 @@ try:
             zi.external_attr = (0o100000 | 0o644) << 16
             ozf.writestr(zi, raw, compress_type=zipfile.ZIP_DEFLATED)
 
-        # Write generated XMLs (4 XMLs)
+        # Write generated XMLs (10 XMLs)
         for rel_path, raw in generated_xml_blobs:
             zi = zipfile.ZipInfo(packed(rel_path))
             zi.external_attr = (0o100000 | 0o644) << 16

@@ -1,6 +1,6 @@
 # Donor Firmware (`SM-S938B` `S938BXXUCDZIF`)
 
-`FlagshipLite-A36` sources the 7 non-APK system files (`1` `system/lib64/*.so` library and `6` XML configuration files) directly from a Samsung Galaxy S25 Ultra donor firmware rather than a prebuilt archive.
+`FlagshipLite-A36` takes one library directly from a Samsung Galaxy S25 Ultra donor firmware rather than a prebuilt archive.
 
 ## Donor Identity
 
@@ -12,19 +12,13 @@
 | **System Fingerprint** | `samsung/pa3qxxx/qssi_64:17/CP2A.260605.016/S938BXXUCDZIF:user/release-keys` |
 | **Security Patch** | `2026-09-05` |
 
-## Required Donor Files (7)
+## Required Donor File
 
-`build.sh --donor-dir <dir>` scans the directory recursively and matches all 7 files by exact byte size and SHA-256 (ignoring filenames and directory layout).
+`build.sh --donor-dir <dir>` scans the directory recursively and matches the file by exact byte size and SHA-256 (ignoring filenames and directory layout).
 
 | Module Path | Type | Size (bytes) | SHA-256 | Notes |
 | --- | --- | --- | --- | --- |
 | `system/lib64/libC2paDps.camera.samsung.so` | `lib` | `10556560` | `25c8265fa1419ca446fdf52d114a430b870bdb38d8617b3a3215e66941a63d6e` | Byte-identical to manifest baseline |
-| `system/etc/permissions/privapp-permissions-com.samsung.android.aicore.xml` | `xml` | `508` | `2869c5b76787f90c5b3c12a6780912bc20b0541602694c8fd0fc8ae4c029a18b` | Byte-identical to manifest baseline |
-| `system/etc/permissions/privapp-permissions-com.samsung.android.app.interpreter.xml` | `xml` | `622` | `d08fe8d6b9134c4c694c0205fc86cb1617aba12f11218d1cc415b537ffa2b742` | Whitespace-only difference vs `legacy_upstream_sha256` (`bc01bc76a2df06c52a584d294ceccaa543cfbc813c83da9cbcf6669716982ba6`) |
-| `system/etc/permissions/privapp-permissions-com.samsung.android.hwresourceshare.xml` | `xml` | `2760` | `f533373ad897ba844be71273ea74cf1b826c6ccf0f446048498a8f3e609db6ab` | Byte-identical to manifest baseline |
-| `system/etc/permissions/privapp-permissions-com.samsung.mediasearch.xml` | `xml` | `1616` | `0e1981b706b25cf5c20eda8b7691e08eeaefa47ae6103f529baea8ffd89212ef` | Whitespace-only difference vs `legacy_upstream_sha256` (`e931be185b56e83224e8b0bbb99686e61ed0b40ddcc88d8d657ef60784b14325`) |
-| `system/etc/permissions/signature-permissions-com.samsung.android.app.interpreter.xml` | `xml` | `870` | `32ef516780a5d071f14c299dc3972964a12cb57491182499b49824bb5e21ed7f` | Whitespace-only difference vs `legacy_upstream_sha256` (`08c562c51e173fa9f82457ed81cff029e75687f6775cadcb71b597f7614754e6`) |
-| `system/etc/sysconfig/preinstalled-packages-com.samsung.android.hwresourceshare.xml` | `xml` | `436` | `11cff3228125df48fa4f8f5d99e0f8175899400404261da7cd301bdc97bff6cf` | Whitespace-only difference vs `legacy_upstream_sha256` (`d63c5947894d5ece0f3998f34958c3cc52128d0c529a7bc290f02fd9245b137f`) |
 
 ## Donor Comparison: S25 Ultra vs S25 vs S26 Ultra
 
@@ -36,19 +30,13 @@ Only the **Galaxy S25 Ultra (`SM-S938B`, `S938BXXUCDZIF`)** matches all 4 requir
 | **Galaxy S25 (`SM-S931B`)** | `S931BXXUCDZIF` (`2026-09-05`) | Identical | Identical | Identical | Differs: `3271584` B vs `3271472` B (same `2271` symbols) | Do not use |
 | **Galaxy S26 Ultra (`SM-S948B`)** | `S948BXXS4BZIG` (`2026-10-05`) | Identical | Identical | Differs: `2135792` B vs `2135728` B (`3077` vs `3074` symbols) | Differs: `3271752` B vs `3271472` B (`2271` symbols) | Do not use |
 
-All three firmwares carry identical bytes for all 6 XML files.
-
 The three blur libraries in this table are no longer used; live blur now runs on our own code (see [`native/a36blur`](../native/a36blur/README.md)).
 
 **Swap tests:** On 2026-11-30, the Galaxy S25 (`SM-S931B`) `libandroid_runtime.so` and the Galaxy S26 Ultra (`SM-S948B`) `libgui.so` and `libandroid_runtime.so` were swapped into the module one at a time on-device; no visible difference was observed in blur, AOD, or the lock screen, and there were no new crashes. The Galaxy S25 Ultra (`SM-S938B`, `S938BXXUCDZIF`) files remain the pinned donor.
 
-## XML Whitespace Differences
+## Extracting the file (Linux)
 
-Two of the six donor XMLs (`privapp-permissions-com.samsung.android.aicore.xml` and `privapp-permissions-com.samsung.android.hwresourceshare.xml`) are byte-identical to the legacy copies. The other four `SM-S938B` XMLs (`privapp-permissions-com.samsung.android.app.interpreter.xml`, `privapp-permissions-com.samsung.mediasearch.xml`, `signature-permissions-com.samsung.android.app.interpreter.xml`, and `preinstalled-packages-com.samsung.android.hwresourceshare.xml`) differ from the old legacy copies only in spaces/tabs (whitespace-only formatting differences). Their prior SHA-256 digests are preserved in `legacy_upstream_sha256` inside [`manifest.json`](../manifest.json).
-
-## Extracting the 7 files (Linux)
-
-Used successfully on **`SM-S938B` (`S938BXXUCDZIF`)** to extract all 7 donor files from `system`.
+Used successfully on **`SM-S938B` (`S938BXXUCDZIF`)** to extract the donor library from `system`.
 
 **Packages & tools:** `sudo apt-get install -y unzip lz4 android-sdk-libsparse-utils file` (provides `unzip`, `lz4`, `simg2img`, `file`), plus `tar`, `mount`/`umount` and `samloader`.
 
@@ -62,7 +50,7 @@ sha256sum /usr/local/bin/lpunpack
 # 1ea4d7f9da8b9d87a25688639439f4ad6b7582d01e1dffe5617f2be70ceef41b
 ```
 
-Any other build of AOSP `lpunpack` should work too; check that the unpacked `system` partition mounts and contains the expected `build.prop` and the 7 files (their sha256 values are the contract).
+Any other build of AOSP `lpunpack` should work too; check that the unpacked `system` partition mounts and contains the expected `build.prop` and the file (its sha256 is the contract).
 
 ```sh
 # 1. Download (from README) and verify zip + AP_*.tar.md5
@@ -84,7 +72,7 @@ mkdir -p <work_dir>/mnt/system
 sudo mount -o ro,loop <work_dir>/parts/system.img <work_dir>/mnt/system
 ```
 
-**Sudo & permissions:** Reading the mounted `system` image as an unprivileged user fails with `Permission denied` (`Errno 13` on `system/build.prop`). Copy the `lib64/*.so` library (dereferencing symlinks inside the mount) and 6 `etc/{permissions,sysconfig}/*.xml` files from `<work_dir>/mnt/system/system/` (or `<work_dir>/mnt/system/`) to `<donor_dir>/` under `sudo`, then restore ownership and unmount:
+**Sudo & permissions:** Reading the mounted `system` image as an unprivileged user fails with `Permission denied` (`Errno 13` on `system/build.prop`). Copy the `lib64/*.so` library (dereferencing symlinks inside the mount) from `<work_dir>/mnt/system/system/` (or `<work_dir>/mnt/system/`) to `<donor_dir>/` under `sudo`, then restore ownership and unmount:
 
 ```sh
 sudo chown -R "$USER":"$USER" <donor_dir>

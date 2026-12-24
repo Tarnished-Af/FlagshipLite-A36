@@ -5,7 +5,7 @@
 # Usage:
 #   APKS_PRIV_DIR=<dir with the 6 priv-app APK folders> \
 #   APKS_EXTRA_DIR=<dir with PhotoEditor and OfflineLanguageModel APKs> \
-#   DONOR_DIR=<dir with the 10 donor firmware files> \
+#   DONOR_DIR=<dir with the donor firmware library> \
 #   sh tests/refuse_wrong_inputs.sh
 # All three variables must be set (or passed as --apks-priv/--apks-extra/--donor-dir).
 
@@ -113,8 +113,8 @@ if run_expect_fail "scenario_a_wrong_apk" "$WORK/out_a" \
 fi
 
 # Stage donor scratch directories for scenarios (b) tampered lib and (c) missing donor file
-TAMPER_TARGET="system/lib64/libui.so"
-MISSING_TARGET="system/lib64/libgui.so"
+TAMPER_TARGET="system/lib64/libC2paDps.camera.samsung.so"
+MISSING_TARGET="system/lib64/libC2paDps.camera.samsung.so"
 python3 - "$MANIFEST" "$DONOR_DIR" "$WORK/donor_tampered" "$WORK/donor_missing" "$TAMPER_TARGET" "$MISSING_TARGET" <<'PY'
 import hashlib
 import json
@@ -173,7 +173,7 @@ for key, entry in needed.items():
             fh.write(data)
 PY
 
-# (b) Tampered donor library (1 byte flipped in system/lib64/libui.so -> sha256 not found)
+# (b) Tampered donor library (1 byte flipped in system/lib64/libC2paDps.camera.samsung.so -> sha256 not found)
 if run_expect_fail "scenario_b_tampered_donor" "$WORK/out_b" \
   "$BUILD_SH" --apks "$WORK/apks_ok" --donor-dir "$WORK/donor_tampered" --out "$WORK/out_b"; then
   if grep -qi "sha256 not found" "$WORK/log_scenario_b_tampered_donor.txt" \
@@ -188,7 +188,7 @@ if run_expect_fail "scenario_b_tampered_donor" "$WORK/out_b" \
   fi
 fi
 
-# (c) Missing donor file (omits system/lib64/libgui.so)
+# (c) Missing donor file (omits system/lib64/libC2paDps.camera.samsung.so)
 if run_expect_fail "scenario_c_missing_donor" "$WORK/out_c" \
   "$BUILD_SH" --apks "$WORK/apks_ok" --donor-dir "$WORK/donor_missing" --out "$WORK/out_c"; then
   if grep -qi "sha256 not found" "$WORK/log_scenario_c_missing_donor.txt" \

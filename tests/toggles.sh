@@ -77,7 +77,7 @@ code = {i.filename: i.CRC for i in zipfile.ZipFile(glob.glob(f"{sys.argv[1]}/out
 noapk = {i.filename: i.CRC for i in zipfile.ZipFile(glob.glob(f"{sys.argv[1]}/out2/*no-apks.zip")[0]).infolist()}
 assert [n for n in code if n.endswith((".apk", ".so"))] == ["payload/system/lib64/libcompiler_rt.so"]  # our own
 missing = {n for n in full if n not in code}
-assert len(missing) == 7 + 4 + 7, missing            # APKs, MediaSearch libraries, firmware files
+assert len(missing) == 7 + 4 + 1, missing            # APKs, MediaSearch libraries, firmware library
 assert {n for n in full if n not in noapk} == {n for n in missing if n.endswith(".apk") or "/lib/arm64/" in n}
 P
 ok "--no-apks leaves out exactly the APKs, and without --donor-dir every Samsung file"
@@ -201,11 +201,11 @@ P
   grep -q '^now_brief=on$' "$R/conf/features.conf" || die "$NAME: failed apply changed the config"
   ok "$NAME: Now Brief off disables Smart Suggestions first; a failure changes nothing"
 
-  mv "$M/payload/system/etc/sysconfig/preinstalled-packages-com.samsung.android.hwresourceshare.xml" "$R/x"
+  mv "$M/payload/system/priv-app/HWResourceShare/HWResourceShare.apk" "$R/x"
   ff on camera_share | grep -q '^Waiting: Camera Share' || die "$NAME: missing file not reported"
   check now_brief; ff list | grep -q '^camera_share  *wait' || die "$NAME: wait state"
   ff off camera_share >/dev/null
-  mv "$R/x" "$M/payload/system/etc/sysconfig/preinstalled-packages-com.samsung.android.hwresourceshare.xml"; mv "$M/patch/feature_flags.tsv" "$R/x"
+  mv "$R/x" "$M/payload/system/priv-app/HWResourceShare/HWResourceShare.apk"; mv "$M/patch/feature_flags.tsv" "$R/x"
   if ff on extras >/dev/null 2>&1; then die "$NAME: ignored a failed build"; fi
   mv "$R/x" "$M/patch/feature_flags.tsv"; check now_brief
   [ ! -e "$M/.build" ] && [ ! -e "$M/.lock" ] || die "$NAME: leftovers"

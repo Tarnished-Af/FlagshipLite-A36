@@ -1,8 +1,8 @@
 # XML Generator (`build.sh`)
 
-`build.sh` generates **4 XML configuration files** directly from the user-supplied, verified APKs instead of requiring them from an external archive. No Samsung XML templates are stored in this repository; `build.sh` uses fixed AOSP XML formatting templates populated from `aapt2` (or `aapt`) inspection output.
+`build.sh` generates **10 XML configuration files**: 4 from the user-supplied, verified APKs and 6 from lists in `manifest.json`. No Samsung XML templates are stored in this repository; `build.sh` uses fixed AOSP XML formatting templates populated from `aapt2` (or `aapt`) inspection output.
 
-## Generated Files (4)
+## Generated From APKs (4)
 
 1. `system/etc/default-permissions/default-permissions-com.samsung.mediasearch.xml`
    - **Generator:** `aapt2_dangerous_permissions`
@@ -51,6 +51,12 @@
    </config>
    ```
 
+## Generated From Lists (6)
+
+- **`permission_list`:** `privapp-permissions-*` for AI Core, Interpreter, Camera Share (`hwresourceshare`) and MediaSearch, and `signature-permissions-com.samsung.android.app.interpreter.xml`. The names are in `permissions` in `manifest.json`. Android refuses to start when a privileged app lacks an entry it needs, so never shorten these lists without a test.
+- **`preinstalled_packages_template` with `allow`:** `preinstalled-packages-com.samsung.android.hwresourceshare.xml`, the template above plus three power and data exceptions.
+
+Until 2.0.0-dev19 these came from the S25 Ultra firmware. The generated files were compared with those: same packages, same entries.
+
 ## Semantic vs Byte Equivalence
 - Generated XMLs are compared **semantically** (parsed XML root tag, package attribute, and permission/user-type tag sets) rather than byte-for-byte against `upstream_sha256` (whitespace, XML declaration casing, and attribute quoting differ slightly across reference XMLs while representing the identical permission and user-type sets).
-- The 6 remaining XMLs (`privapp-permissions-*` x4, `signature-permissions-com.samsung.android.app.interpreter.xml`, `preinstalled-packages-com.samsung.android.hwresourceshare.xml`) include permissions or Doze/Data-Saver tags not derivable solely from `AndroidManifest.xml` via `aapt2`, so they remain in `manifest.json["donor"]["files"]`.
