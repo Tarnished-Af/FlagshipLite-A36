@@ -19,7 +19,7 @@
   - `incallui` transitions Call Screening to `AUDIO_PROCESSING` (`AudioMode::CALL_SCREEN == 4`).
   - Disassembly of the Qualcomm vendor audio HAL (`/vendor/lib64/libaudiocorehal.qti.so`, `Telephony::switchAudioMode`) shows it only opens `PAL_STREAM_VOICE_CALL` for `mode == 2` (`IN_CALL`), leaving `mode == 4` without an active voice call stream.
   - **Direct Voicemail** and **Text Call** (once a call is answered) both use `mode == 2` and work normally.
-- **Status:** Still off. 2.0.0-dev16 has a test switch in our library (Live blur feature): after `setprop debug.a36blur.screening 1` the audio server gets mode 2 during screening, while apps still see mode 4. Not yet tested on the phone. The caller may then also hear the microphone. `logcat -s a36blur` shows every mode change.
+- **Status:** Still off. 2.0.0-dev16 has a test switch in our library (Live blur feature): after `setprop debug.a36blur.screening 1` the audio server gets mode 2 during screening, while apps still see mode 4. First phone test, on a Wi-Fi call: the audio HAL now opens the voice call, but the greeting is sent to the modem's call path, which a Wi-Fi call does not use, and every write fails with -131. A call over the mobile network is not yet tested. The caller may then also hear the microphone. `logcat -s a36blur` shows every mode change.
 
 ## 4. SmartSuggestions Cold-Boot Crash (`Resources$NotFoundException`)
 - **Symptom:** Because `com.samsung.android.smartsuggestions` (`7.3.30.7`) must be overlaid in `/system/priv-app/` (cannot install to `/data/app/`), booting unrooted back to stock (`7.3.21.9`) while enabled causes a `Resources$NotFoundException` (`#0x7f180050`).
