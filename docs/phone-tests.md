@@ -46,6 +46,7 @@
 - **2.0.0-dev8:** blur follows the clock digits (321 boxes). Turning Animations and Now Brief back on, Photo Assist off and on, and a planned cold reboot with Action passed.
 - **2.0.0-dev9:** the clock digits are bright and smooth, but paler than the stock preview.
 - **2.0.0-dev10:** the light on the clock stayed white; `color` changed nothing.
+- **2.0.0-dev11:** still white with a layered live wallpaper, for which Android has no colors; a fixed color (`rgb`) works.
 - **2.0.0-dev:** flash over 1.11.2, and turning Animations, Live blur and Now Brief off, passed.
 
 ## Summary

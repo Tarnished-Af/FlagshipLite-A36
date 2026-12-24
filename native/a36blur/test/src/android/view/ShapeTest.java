@@ -80,6 +80,17 @@ class ShapeTest {
         for (TintTest.Layer l : TintTest.layers.values()) if (l.parent == window && l.z == -1) return l;
         return null;
     }
+    /** Brighter and richer, with the same hue; the numbers are the ones measured on the phone. */
+    static boolean like(int pixel, int wall) {
+        float[] v = {wall >> 16 & 255, wall >> 8 & 255, wall & 255};
+        double most = Math.max(v[0], Math.max(v[1], v[2])), least = Math.min(v[0], Math.min(v[1], v[2]));
+        double light = 0.487 * 255 + 1.445 * most, rich = 0.93 * Math.pow(1 - least / most, 0.625);
+        for (int c = 0; c < 3; c++) {
+            double want = Math.min(255, light * (1 - (most - v[c]) / (most - least) * rich));
+            if (Math.abs((pixel >> 8 * c & 255) - want) > 3) return false;
+        }
+        return true;
+    }
     /** The picture that brightens the digits. */
     static void glow() {
         TintTest.draw(401, region(clock("12", "Inter", 300, 10, 10), 200, 500, 700, 400));
@@ -94,11 +105,13 @@ class ShapeTest {
         for (int y = 0; y < l.buffer.height; y++)
             for (int x = 0; x < l.buffer.width; x++) {
                 int p = l.buffer.pixel(x, y), light = p & 255, green = p >> 8 & 255, blue = p >> 16 & 255, a = p >>> 24;
-                TintTest.check(light >= blue && blue >= green && a <= green, "glow has the wallpaper's color and adds light");
+                TintTest.check(light <= a && green <= a && blue <= a, "the picture is not brighter than its transparency allows");
+                if (a == 255 && x + l.x < 350) TintTest.check(like(p, WindowManagerGlobal.LEFT), "digits over dark blue");
+                if (a == 255 && x + l.x > 730) TintTest.check(like(p, WindowManagerGlobal.RIGHT), "digits over red");
                 boolean in = s.contains(x + l.x + 0.5, y + l.y + 0.5);
-                if (Math.abs(light - 171) < 4 && Math.abs(green - 72) < 4 && Math.abs(blue - 112) < 4 && a == 13) full++;
-                else if (light > 0) soft++;
-                if (in != light > 85) wrong++;
+                if (a == 255) full++;
+                else if (a > 0) soft++;
+                if (in != a > 127) wrong++;
             }
         System.out.printf("glow %dx%d at %.0f,%.0f: %d full, %d soft, %d wrong pixels%n", l.buffer.width, l.buffer.height, l.x, l.y, full, soft, wrong);
         TintTest.check(full > 20000 && soft > 500 && wrong < full / 50, "glow has the shape of the digits, with soft edges");

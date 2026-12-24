@@ -14,6 +14,7 @@ static void nativeSetWindowCrop(long t,long s,int l,int a,int r,int b){TintTest.
 static void nativeSetCornerRadius(long t,long s,float r){TintTest.layers.get(s).corner=r;}
 static void nativeSetCornerRadius(long t,long s,float a,float b,float c,float d){TintTest.layers.get(s).corner=a*1000+b*100+c*10+d;}
 static void nativeReparent(long t,long s,long p){TintTest.layers.get(s).parent=p;}
-public static void main(String[] a){System.load(a[1]);System.load(a[0]);SemBlurRegionData f=new SemBlurRegionData(false),e=new SemBlurRegionData(true);
+static Thread main;
+public static void main(String[] a){main=Thread.currentThread();System.load(a[1]);System.load(a[0]);SemBlurRegionData f=new SemBlurRegionData(false),e=new SemBlurRegionData(true);
 nativeSetBlurRegionsEx(0x111,0x222,new SemBlurRegionData[]{f,null,e});nativeSetBlurRegionsEx(1,2,null);nativeSetBlurRegionsEx(1,2,new SemBlurRegionData[0]);nativeSetBlurRegionsEx(1,0,new SemBlurRegionData[]{f});
 SemBlurRegionData[] m=new SemBlurRegionData[600];java.util.Arrays.fill(m,f);for(int i=0;i<200;i++)nativeSetBlurRegionsEx(1,2,m);SemBlurRegionData s=new SemBlurRegionData(false);s.p=new android.graphics.Path();nativeSetBlurRegionsEx(3,4,new SemBlurRegionData[]{s});nativeSetBackgroundBlurColorCurve(1,2,null);nativeSetBlurClamp(1,2,true);if("0".equals(System.getenv("behind")))TintTest.runOnWindow();else {TintTest.run();ShapeTest.run();}System.out.println("done");}}
