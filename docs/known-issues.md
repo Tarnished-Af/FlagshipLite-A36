@@ -62,3 +62,10 @@
 - **What the logs show:** `init` uses almost a full CPU core, mostly in the kernel. `servicemanager` waits for `init` to start services, and the system threads `android.fg` and `android.display` wait for those services (Knox Guard, apexd). A touch is then not answered for 10 seconds. No stuck thread is in our code.
 - **Not the cause:** mounts do not pile up over soft reboots; each target is mounted once (1,420 mounts in total).
 - **Status:** open. Why `init` is busy is not known, so a part played by the module is not ruled out. Until then, do not touch the screen before "Phone is starting" is gone, and choose **Wait** if the message appears.
+
+## 11. Finance Lock (Knox Guard) After a Soft Reboot
+- **Do not use this module on a phone that is still being paid off** (Samsung Finance+, or any other seller that uses Knox Guard).
+- **Symptom:** on 24 December 2026, after a soft reboot with 2.0.0-dev21, the phone was locked with "Your phone is locked because Device Services was uninstalled without authorisation".
+- **What the log shows:** the app (`com.samsung.android.kgclient`) was installed and enabled. The Knox Guard hardware service took 63 seconds to answer, and the lock was set within a second of the answer. At the soft reboot before, the same check passed. The likely reason is the busy `init` of section 10. A recorder for `init` was running at the time and may have made it slower.
+- **What helped:** one normal restart (`adb reboot`), which starts the original system without root or module. The lock was gone. This is a single case; if the lock stays, contact the finance company.
+- **Status:** open. Do not soft reboot a financed phone until section 10 is solved.

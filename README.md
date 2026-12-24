@@ -20,6 +20,7 @@ A KernelSU module for the Samsung Galaxy A36 5G (`SM-A366E`, `A366EXXUCDZIF`, On
 | **Bootloader / Knox** | Bootloader locked, Knox intact, SELinux Enforcing |
 | **Root Stack** | `diabl0w/DFRoot v4.7` (temporary in-memory root) + KernelSU (`diabl0w` Samsung fork v2.2 / `32687`) + **Hybrid Mount** (OverlayFS) |
 
+- **Not for financed phones:** a soft reboot can trigger the finance lock (Knox Guard, for example Samsung Finance+). See [`docs/known-issues.md`](docs/known-issues.md), section 11.
 - **Firmware Scope:** Tested only on `SM-A366E` with `A366EXXUCDZIF`; other firmware may break.
 - **Requirements:** `DFRoot` temporary root and `KernelSU` with **Hybrid Mount** (OverlayFS) enabled.
 - **Disk Space:** Reserve **~10–12 GB** of free internal storage for copying/staging the ~0.7 GB module zip and the separate 3.13 GB `OfflineLanguageModel` APK, installing `PhotoEditor` (`3.9.09.16`) and `OfflineLanguageModel` (`4.0.01.19`) to `/data/app/`, and package extraction/cache overhead.
