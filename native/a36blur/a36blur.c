@@ -28,6 +28,8 @@ extern void *dlopen(const char *path, int flags);
 extern void *dlsym(void *lib, const char *name);
 extern int strcmp(const char *a, const char *b);
 extern int atoi(const char *s);
+struct time { long seconds, nanoseconds; };
+extern int clock_gettime(int clock, struct time *now);
 extern int __system_property_get(const char *name, char *value);
 
 /* std::vector as laid out by libc++ */
@@ -118,7 +120,8 @@ static void read_floats(JNIEnv *env, jobject region, jmethodID getter, const jfi
  */
 #define MAX_TINTS 32
 #define MAX_WINDOWS 16
-#define KEYS_WHITE 20        /* percent; measured on a photo of a stock PIN pad */
+#define KEYS_LIGHT 24        /* percent; measured on photos of a stock PIN pad */
+#define KEYS_COLOR 1.25f     /* how much of the wallpaper's color that light has, against white */
 #define CARDS 60             /* percent of what the curve asks for; looked most natural on the phone */
 #define WIDE_SIDE 600
 #define BLUR_LAYER (-1000)   /* the tints follow it, up to the window at 0 */
@@ -128,8 +131,9 @@ static void read_floats(JNIEnv *env, jobject region, jmethodID getter, const jfi
 #define FX_SURFACE_BUFFER 0x00040000
 #define FORMAT_RGBA 1
 #define GLOW_LAYER (-1)
-#define GLOW 36              /* percent of white added to the clock digits; measured on the stock preview */
-#define GLOW_ALPHA 0.08f     /* and how much of the blur that hides */
+#define GLOW 38              /* percent of light added to the clock digits; measured on the stock preview */
+#define GLOW_COLOR 1.55f     /* how far that light leans to the color of the wallpaper */
+#define GLOW_ALPHA 0.05f     /* and how much of the blur that hides */
 
 static struct window {
     int layer_id;            /* 0: free */
@@ -147,7 +151,11 @@ static int layers_ready, logged_keys, logged_behind;
 static void (*release_surface)(void *);
 static jmethodID s_create, s_layer_id, s_set_layer, s_set_alpha, s_set_color, s_set_crop, s_set_corner, s_set_corners, s_reparent;
 
-struct tint { float gray, alpha; };
+struct tint { float rgb[3], alpha; };
+
+static struct tint gray_tint(float gray, float alpha) {
+    return (struct tint){ { gray, gray, gray }, alpha };
+}
 
 struct box { int32_t left, top, right, bottom; };
 
@@ -179,22 +187,114 @@ static int is_key(const struct blur_region *r, int i) {
 /* Backgrounds: matched to a screenshot of the stock quick panel. */
 static struct tint background_tint(const struct blur_region *b) {
     float range_in = b->curve[2] - b->curve[0], range_out = b->curve[3] - b->curve[1];
-    struct tint t = { (b->curve[1] + b->curve[3]) / 510.0f, range_in > 0.0f ? 1.0f - range_out / range_in : 0.0f };
+    struct tint t = gray_tint((b->curve[1] + b->curve[3]) / 510.0f, range_in > 0.0f ? 1.0f - range_out / range_in : 0.0f);
     /* The shade sends no curve but a highest brightness. */
-    if (t.alpha <= 0.0f && b->bg[0] > 0.0f) t = (struct tint){ 0.0f, 1.0f - b->bg[2] };
+    if (t.alpha <= 0.0f && b->bg[0] > 0.0f) t = gray_tint(0.0f, 1.0f - b->bg[2]);
+    return t;
+}
+
+static jclass keep_class(JNIEnv *env, const char *name) {
+    jclass c = (*env)->FindClass(env, name);
+    return c ? (*env)->NewGlobalRef(env, c) : NULL;
+}
+
+/*
+ * Color. One UI's curves also make colors richer, which light cannot do. But
+ * light in the color of the wallpaper comes close, so this keeps how far the
+ * wallpaper's average color is from gray.
+ */
+static float wallpaper[3];
+static long wallpaper_time;
+static int wallpaper_state;  /* 0: not set up, 1: ready, -1: not available */
+static jclass c_app, c_manager;
+static jmethodID m_app, m_manager, m_colors, m_all, m_entries, m_array, m_key, m_value, m_int;
+
+static int setup_wallpaper(JNIEnv *env) {
+    jclass colors = (*env)->FindClass(env, "android/app/WallpaperColors"), map = colors ? (*env)->FindClass(env, "java/util/Map") : NULL;
+    jclass set = map ? (*env)->FindClass(env, "java/util/Set") : NULL, entry = set ? (*env)->FindClass(env, "java/util/Map$Entry") : NULL;
+    jclass number = entry ? (*env)->FindClass(env, "java/lang/Integer") : NULL;
+    return number && (c_app = keep_class(env, "android/app/ActivityThread")) && (c_manager = keep_class(env, "android/app/WallpaperManager")) &&
+        (m_app = (*env)->GetStaticMethodID(env, c_app, "currentApplication", "()Landroid/app/Application;")) &&
+        (m_manager = (*env)->GetStaticMethodID(env, c_manager, "getInstance", "(Landroid/content/Context;)Landroid/app/WallpaperManager;")) &&
+        (m_colors = (*env)->GetMethodID(env, c_manager, "getWallpaperColors", "(I)Landroid/app/WallpaperColors;")) &&
+        (m_all = (*env)->GetMethodID(env, colors, "getAllColors", "()Ljava/util/Map;")) &&
+        (m_entries = (*env)->GetMethodID(env, map, "entrySet", "()Ljava/util/Set;")) &&
+        (m_array = (*env)->GetMethodID(env, set, "toArray", "()[Ljava/lang/Object;")) &&
+        (m_key = (*env)->GetMethodID(env, entry, "getKey", "()Ljava/lang/Object;")) &&
+        (m_value = (*env)->GetMethodID(env, entry, "getValue", "()Ljava/lang/Object;")) &&
+        (m_int = (*env)->GetMethodID(env, number, "intValue", "()I"));
+}
+
+static void read_wallpaper(JNIEnv *env, float *out) {
+    jobject app = (*env)->CallStaticObjectMethod(env, c_app, m_app);
+    jobject manager = app ? (*env)->CallStaticObjectMethod(env, c_manager, m_manager, app) : NULL;
+    jobject colors = manager ? (*env)->CallObjectMethod(env, manager, m_colors, 2 /* FLAG_LOCK */) : NULL;
+    if (manager && !colors && !(*env)->ExceptionCheck(env)) colors = (*env)->CallObjectMethod(env, manager, m_colors, 1 /* FLAG_SYSTEM */);
+    jobject map = colors ? (*env)->CallObjectMethod(env, colors, m_all) : NULL;
+    jobject set = map ? (*env)->CallObjectMethod(env, map, m_entries) : NULL;
+    jobjectArray entries = set ? (*env)->CallObjectMethod(env, set, m_array) : NULL;
+    jsize n = entries ? (*env)->GetArrayLength(env, entries) : 0;
+    float sum[3] = { 0 }, total = 0.0f;
+    for (jsize i = 0; i < n; i++) {
+        jobject entry = (*env)->GetObjectArrayElement(env, entries, i);
+        jobject key = entry ? (*env)->CallObjectMethod(env, entry, m_key) : NULL, value = key ? (*env)->CallObjectMethod(env, entry, m_value) : NULL;
+        if (!value) return;
+        uint32_t color = (uint32_t)(*env)->CallIntMethod(env, key, m_int);
+        float weight = (float)(*env)->CallIntMethod(env, value, m_int);
+        for (int c = 0; c < 3; c++) sum[c] += weight * (float)(color >> (16 - 8 * c) & 255) / 255.0f;
+        total += weight;
+        (*env)->DeleteLocalRef(env, value);
+        (*env)->DeleteLocalRef(env, key);
+        (*env)->DeleteLocalRef(env, entry);
+    }
+    if (total <= 0.0f) return;
+    float gray = (0.2126f * sum[0] + 0.7152f * sum[1] + 0.0722f * sum[2]) / total;
+    for (int c = 0; c < 3; c++) out[c] = sum[c] / total - gray;
+}
+
+/* Reads the wallpaper's color again if the last time is some seconds ago. */
+static void update_wallpaper(JNIEnv *env) {
+    struct time now = { 0 };
+    clock_gettime(1 /* CLOCK_MONOTONIC */, &now);
+    if (wallpaper_state < 0 || (wallpaper_state && now.seconds - wallpaper_time < 5) || (*env)->PushLocalFrame(env, 32)) return;
+    wallpaper_time = now.seconds;
+    if (!wallpaper_state) wallpaper_state = setup_wallpaper(env) ? 1 : -1;
+    float color[3] = { 0 };
+    if (wallpaper_state > 0) read_wallpaper(env, color);
+    else LOGE("no access to the wallpaper's color; light is white");
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    (*env)->PopLocalFrame(env, NULL);
+    if (color[0] != wallpaper[0] || color[1] != wallpaper[1] || color[2] != wallpaper[2])
+        LOGI("wallpaper color: %+.2f %+.2f %+.2f", (double)color[0], (double)color[1], (double)color[2]);
+    memcpy(wallpaper, color, sizeof(color));
+}
+
+/* Light of the given brightness that leans to the color of the wallpaper. */
+static void wallpaper_light(float light, float strength, float *rgb) {
+    strength *= (float)setting("debug.a36blur.color", 100) / 100.0f;
+    for (int c = 0; c < 3; c++) rgb[c] = clamp(light + strength * wallpaper[c], 0.0f, 1.0f);
+}
+
+/* PIN pad buttons: as bright as light can be, in the color of the wallpaper. */
+static struct tint key_tint(float alpha) {
+    struct tint t = { .alpha = alpha };
+    wallpaper_light(0.4f, KEYS_COLOR, t.rgb);
+    float most = t.rgb[0] > t.rgb[1] ? t.rgb[0] : t.rgb[1];
+    if (t.rgb[2] > most) most = t.rgb[2];
+    for (int c = 0; c < 3; c++) t.rgb[c] = most > 0.0f ? t.rgb[c] / most : 1.0f;
     return t;
 }
 
 /* Cards: the straight line through the curve, shifted by its bias. */
 static struct tint card_tint(const struct blur_region *b) {
     float range_in = b->curve[2] - b->curve[0];
-    if (range_in <= 0.0f) return (struct tint){ 0.0f, 0.0f };
+    if (range_in <= 0.0f) return gray_tint(0.0f, 0.0f);
     float slope = (b->curve[3] - b->curve[1]) / range_in;
     float black = b->curve[1] - b->curve[0] * slope + b->curve[4];
     float white = clamp((black + 255.0f * slope) / 255.0f, 0.0f, 1.0f);
     black = clamp(black / 255.0f, 0.0f, 1.0f);
     float alpha = 1.0f - (white - black);
-    return (struct tint){ alpha > 0.0f ? clamp(black / alpha, 0.0f, 1.0f) : 0.0f, alpha };
+    return gray_tint(alpha > 0.0f ? clamp(black / alpha, 0.0f, 1.0f) : 0.0f, alpha);
 }
 
 static void let_go(JNIEnv *env, jclass sc_class, jlong tx, jlong *layer) {
@@ -245,10 +345,9 @@ static int have_layer(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, jlong *l
     return 1;
 }
 
-static void set_color(JNIEnv *env, jclass sc_class, jlong tx, jlong layer, float gray) {
+static void set_color(JNIEnv *env, jclass sc_class, jlong tx, jlong layer, const float *rgb) {
     jfloatArray color = (*env)->NewFloatArray(env, 3);
     if (!color) return;
-    float rgb[3] = {gray, gray, gray};
     (*env)->SetFloatArrayRegion(env, color, 0, 3, rgb);
     (*env)->CallStaticVoidMethod(env, sc_class, s_set_color, tx, layer, color);
     (*env)->DeleteLocalRef(env, color);
@@ -262,7 +361,7 @@ static void show_tint(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct w
     if (t.alpha <= 0.01f || w->shown == MAX_TINTS) return;
     jlong *layer = &w->tint[w->shown];
     if (!have_layer(env, sc_class, tx, sc, layer, BLUR_LAYER + 1 + w->shown, FORMAT_TRANSLUCENT, FX_SURFACE_EFFECT | NO_COLOR_FILL)) return;
-    set_color(env, sc_class, tx, *layer, t.gray);
+    set_color(env, sc_class, tx, *layer, t.rgb);
     set_alpha(env, sc_class, tx, *layer, clamp(t.alpha, 0.0f, 0.9f) * b->alpha);
     (*env)->CallStaticVoidMethod(env, sc_class, s_set_crop, tx, *layer, b->rect[0], b->rect[1], b->rect[2], b->rect[3]);
     /* Two radii per corner, clockwise. Cards in a group are rounded only at the top or bottom. */
@@ -300,8 +399,8 @@ static jmethodID m_new_bitmap, m_row_bytes, m_recycle, m_new_canvas, m_translate
 static jmethodID s_set_buffer, s_set_position;
 static int glow_ready, logged_glow;
 
-/* Copies the coverage of the path into pixels of the given brightness (0 to 1). */
-static int fill_buffer(JNIEnv *env, jobject bitmap, int row_bytes, jobject java_buffer, int w, int h, float glow) {
+/* Copies the coverage of the path into pixels of the given color. */
+static int fill_buffer(JNIEnv *env, jobject bitmap, int row_bytes, jobject java_buffer, int w, int h, const float *light) {
     void *buffer = buffer_from_java(env, java_buffer);
     struct buffer_info info = { 0 };
     unsigned char *from = NULL;
@@ -311,9 +410,8 @@ static int fill_buffer(JNIEnv *env, jobject bitmap, int row_bytes, jobject java_
     if (ok) {
         uint32_t pixel[256];
         for (int i = 0; i < 256; i++) {
-            uint32_t light = (uint32_t)((float)i * glow + 0.5f);
-            uint32_t alpha = (uint32_t)((float)i * GLOW_ALPHA * glow * 100.0f / GLOW + 0.5f);
-            pixel[i] = light | light << 8 | light << 16 | alpha << 24;
+            pixel[i] = (uint32_t)((float)i * GLOW_ALPHA + 0.5f) << 24;
+            for (int c = 0; c < 3; c++) pixel[i] |= (uint32_t)((float)i * light[c] + 0.5f) << (8 * c);
         }
         buffer_describe(buffer, &info);
         for (int y = 0; y < h; y++)
@@ -325,7 +423,7 @@ static int fill_buffer(JNIEnv *env, jobject bitmap, int row_bytes, jobject java_
 }
 
 /* Returns a HardwareBuffer with the shape, or NULL. */
-static jobject draw_glow(JNIEnv *env, const struct shape *g, int w, int h, float glow) {
+static jobject draw_glow(JNIEnv *env, const struct shape *g, int w, int h, const float *light) {
     jobject bitmap = (*env)->CallStaticObjectMethod(env, c_bitmap, m_new_bitmap, w, h, alpha_8);
     jobject canvas = bitmap ? (*env)->NewObject(env, c_canvas, m_new_canvas, bitmap) : NULL;
     jobject paint = canvas ? (*env)->NewObject(env, c_paint, m_new_paint, 1 /* ANTI_ALIAS_FLAG */) : NULL;
@@ -337,7 +435,7 @@ static jobject draw_glow(JNIEnv *env, const struct shape *g, int w, int h, float
     jobject buffer = (*env)->CallStaticObjectMethod(env, c_buffer, m_new_buffer, w, h, FORMAT_RGBA, 1,
                                                     (jlong)0x920 /* CPU_WRITE_RARELY, GPU_SAMPLED_IMAGE, COMPOSER_OVERLAY */);
     if ((*env)->ExceptionCheck(env) || !buffer) return NULL;
-    int ok = fill_buffer(env, bitmap, row_bytes, buffer, w, h, glow);
+    int ok = fill_buffer(env, bitmap, row_bytes, buffer, w, h, light);
     (*env)->CallVoidMethod(env, bitmap, m_recycle);
     if (ok && !(*env)->ExceptionCheck(env)) return buffer;
     (*env)->ExceptionClear(env);
@@ -351,10 +449,13 @@ static void show_glow(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct w
     int width = g->bounds.right - g->bounds.left + 2, height = g->bounds.bottom - g->bounds.top + 2;
     int wanted = glow_ready && g->path && g->lifted && percent > 0 && width <= 2400 && height <= 2400;
     if (wanted) {
-        uint64_t key = g->key * 101 + (uint64_t)percent + 1;
+        float light[3];
+        wallpaper_light((float)percent / 100.0f, GLOW_COLOR * (float)percent / GLOW, light);
+        uint64_t key = g->key;
+        for (int c = 0; c < 3; c++) key = key * 257 + (uint64_t)(light[c] * 255.0f) + 1;
         if (key != w->glow_key) {
             w->glow_key = 0;
-            jobject buffer = draw_glow(env, g, width, height, (float)percent / 100.0f);
+            jobject buffer = draw_glow(env, g, width, height, light);
             if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
             if (buffer && have_layer(env, sc_class, tx, sc, &w->glow, GLOW_LAYER, FORMAT_RGBA, FX_SURFACE_BUFFER)) {
                 (*env)->CallStaticVoidMethod(env, sc_class, s_set_buffer, tx, w->glow, buffer, (jlong)0, NULL);
@@ -367,7 +468,7 @@ static void show_glow(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct w
                 LOGE("cannot draw the glow; it is off");
             } else if (!logged_glow) {
                 logged_glow = 1;
-                LOGI("glow: %dx%d, %d%%", width, height, percent);
+                LOGI("glow: %dx%d, light %.2f %.2f %.2f", width, height, (double)light[0], (double)light[1], (double)light[2]);
             }
         }
     }
@@ -381,12 +482,16 @@ static void show_glow(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct w
 static int draw_behind(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct blur_region *r, int whole, int count, const struct shape *shape) {
     float backgrounds = (float)setting("debug.a36blur.tint", 100) / 100.0f;
     float cards = (float)setting("debug.a36blur.cards", CARDS) / 100.0f;
-    float white = (float)setting("debug.a36blur.keys", KEYS_WHITE) / 100.0f;
+    float light = (float)setting("debug.a36blur.keys", KEYS_LIGHT) / 100.0f;
     int behind = setting("debug.a36blur.behind", 1);
 
     int id = (*env)->CallStaticIntMethod(env, sc_class, s_layer_id, sc);
     if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); return 0; }
     if (id <= 0 || (*env)->PushLocalFrame(env, 32)) return 0;
+
+    int keypad = 0;
+    for (int i = 1; i < whole && !keypad; i++) keypad = is_key(r, i);
+    if (behind && (keypad || shape->lifted)) update_wallpaper(env);
 
     pthread_mutex_lock(windows_lock);
     int done = 0;
@@ -395,15 +500,13 @@ static int draw_behind(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct 
         int before = w->shown;
         w->shown = 0;
         if (behind && have_layer(env, sc_class, tx, sc, &w->blur, BLUR_LAYER, FORMAT_TRANSLUCENT, FX_SURFACE_EFFECT | NO_COLOR_FILL)) {
-            int keypad = 0;
-            for (int i = 1; i < whole && !keypad; i++) keypad = is_key(r, i);
             if (keypad && !logged_keys) { logged_keys = 1; LOGI("PIN pad: %d regions", whole); }
             for (int i = 0; i < whole; i++) {
                 struct tint t;
                 if (keypad && is_key(r, i)) {
                     /* Same blur as the background, so the button has its color. */
                     r[i].radius = r[0].radius;
-                    t = (struct tint){ 1.0f, white };
+                    t = key_tint(light);
                 } else if (is_background(&r[i])) {
                     t = background_tint(&r[i]);
                     /* This looked too dark on the PIN pad. */
@@ -416,7 +519,7 @@ static int draw_behind(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct 
             }
             apply(tx, w->blur, r, count);
             show_glow(env, sc_class, tx, sc, w, shape);
-            set_color(env, sc_class, tx, w->blur, -1.0f);  /* no fill */
+            set_color(env, sc_class, tx, w->blur, (const float[]){ -1.0f, -1.0f, -1.0f });  /* no fill */
             set_alpha(env, sc_class, tx, w->blur, count > 0 ? 1.0f : 0.0f);
             if (w->blur_on_window) apply(tx, sc, NULL, 0);
             w->blur_on_window = 0;
@@ -533,11 +636,6 @@ static int cut_shape(JNIEnv *env, jobject path, const struct blur_region *region
     free(strips);
     free(spans);
     return count > 0 ? count : 0;
-}
-
-static jclass keep_class(JNIEnv *env, const char *name) {
-    jclass c = (*env)->FindClass(env, name);
-    return c ? (*env)->NewGlobalRef(env, c) : NULL;
 }
 
 static int setup_glow(JNIEnv *env, jclass sc_class) {

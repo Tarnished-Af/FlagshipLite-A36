@@ -23,7 +23,7 @@ stub() {
 }
 stub liblog.so __android_log_print
 stub libdl.so dlopen dlsym
-stub libc.so pthread_mutex_lock pthread_mutex_unlock strcmp calloc free open read close atoi __system_property_get abort memset memcpy
+stub libc.so pthread_mutex_lock pthread_mutex_unlock strcmp calloc free clock_gettime open read close atoi __system_property_get abort memset memcpy
 
 # The original libcompiler_rt.so holds LLVM's open-source builtins and a few
 # RenderScript files link to it, so ours carries the same functions.

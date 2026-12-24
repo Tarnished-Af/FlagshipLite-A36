@@ -85,8 +85,10 @@ class TintTest {
         for (int i = 1; i < 14; i++) pad[i] = key(0.5f, i);
         draw(300, pad);
         check(tints(300).size() == 13, "PIN pad: 13 buttons, background without tint");
-        for (Layer k : tints(300)) { near(k.alpha, 0.1f, "button alpha"); check(k.color[0] == 1 && k.crop.top == 900, "button look"); }
+        for (Layer k : tints(300)) { near(k.alpha, 0.12f, "button alpha"); check(k.color[0] == 1 && k.color[1] < 0.6f && k.color[2] > k.color[1] && k.color[2] < 0.8f && k.crop.top == 900, "button look"); }
         check(SurfaceControl.lastRadius(blur(300)) == 400, "buttons blurred like the background");
+
+        check(android.app.WallpaperManager.asked == 2, "wallpaper is not asked every time");
 
         int made = layers.size();
         draw(300, panel(1), card(1, 0), card(1, 1));
