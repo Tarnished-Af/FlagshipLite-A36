@@ -8,8 +8,9 @@ public class WallpaperManager {
         asked++;
         if (which != 1) return null;
         WallpaperColors c = new WallpaperColors();
-        c.all.put(0xffc85078, 300);
-        c.all.put(0xff4a424e, 300);
+        /* One UI only tells the main colors, without the number of pixels. */
+        c.all.put(0xffc85078, 0);
+        c.all.put(0xff4a424e, 0);
         return c;
     }
 }

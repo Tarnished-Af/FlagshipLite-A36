@@ -28,6 +28,7 @@ extern void *dlopen(const char *path, int flags);
 extern void *dlsym(void *lib, const char *name);
 extern int strcmp(const char *a, const char *b);
 extern int atoi(const char *s);
+extern unsigned long strtoul(const char *s, char **end, int base);
 struct time { long seconds, nanoseconds; };
 extern int clock_gettime(int clock, struct time *now);
 extern int __system_property_get(const char *name, char *value);
@@ -225,7 +226,18 @@ static int setup_wallpaper(JNIEnv *env) {
         (m_int = (*env)->GetMethodID(env, number, "intValue", "()I"));
 }
 
-static void read_wallpaper(JNIEnv *env, float *out) {
+/* How far a sum of colors is from gray. */
+static void away_from_gray(const float *sum, float total, float *out) {
+    float gray = (0.2126f * sum[0] + 0.7152f * sum[1] + 0.0722f * sum[2]) / total;
+    for (int c = 0; c < 3; c++) out[c] = sum[c] / total - gray;
+}
+
+static void add_color(uint32_t color, float weight, float *sum) {
+    for (int c = 0; c < 3; c++) sum[c] += weight * (float)(color >> (16 - 8 * c) & 255) / 255.0f;
+}
+
+/* Returns the number of colors that the system knows, or -1 without a wallpaper color. */
+static int read_wallpaper(JNIEnv *env, float *out) {
     jobject app = (*env)->CallStaticObjectMethod(env, c_app, m_app);
     jobject manager = app ? (*env)->CallStaticObjectMethod(env, c_manager, m_manager, app) : NULL;
     jobject colors = manager ? (*env)->CallObjectMethod(env, manager, m_colors, 2 /* FLAG_LOCK */) : NULL;
@@ -238,18 +250,18 @@ static void read_wallpaper(JNIEnv *env, float *out) {
     for (jsize i = 0; i < n; i++) {
         jobject entry = (*env)->GetObjectArrayElement(env, entries, i);
         jobject key = entry ? (*env)->CallObjectMethod(env, entry, m_key) : NULL, value = key ? (*env)->CallObjectMethod(env, entry, m_value) : NULL;
-        if (!value) return;
+        if (!value) return -1;
         uint32_t color = (uint32_t)(*env)->CallIntMethod(env, key, m_int);
-        float weight = (float)(*env)->CallIntMethod(env, value, m_int);
-        for (int c = 0; c < 3; c++) sum[c] += weight * (float)(color >> (16 - 8 * c) & 255) / 255.0f;
+        /* The number of pixels, but 0 for all colors if the system was only told the main ones. */
+        float weight = (float)(*env)->CallIntMethod(env, value, m_int) + 1.0f;
+        add_color(color, weight, sum);
         total += weight;
         (*env)->DeleteLocalRef(env, value);
         (*env)->DeleteLocalRef(env, key);
         (*env)->DeleteLocalRef(env, entry);
     }
-    if (total <= 0.0f) return;
-    float gray = (0.2126f * sum[0] + 0.7152f * sum[1] + 0.0722f * sum[2]) / total;
-    for (int c = 0; c < 3; c++) out[c] = sum[c] / total - gray;
+    if (total > 0.0f) away_from_gray(sum, total, out);
+    return colors ? n : -1;
 }
 
 /* Reads the wallpaper's color again if the last time is some seconds ago. */
@@ -260,19 +272,29 @@ static void update_wallpaper(JNIEnv *env) {
     wallpaper_time = now.seconds;
     if (!wallpaper_state) wallpaper_state = setup_wallpaper(env) ? 1 : -1;
     float color[3] = { 0 };
-    if (wallpaper_state > 0) read_wallpaper(env, color);
-    else LOGE("no access to the wallpaper's color; light is white");
+    int n = wallpaper_state > 0 ? read_wallpaper(env, color) : -1;
+    static int last = -2;
+    if (wallpaper_state < 0) LOGE("no access to the wallpaper's color; light is white");
+    if ((*env)->ExceptionCheck(env)) n = -1;
     if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
     (*env)->PopLocalFrame(env, NULL);
-    if (color[0] != wallpaper[0] || color[1] != wallpaper[1] || color[2] != wallpaper[2])
-        LOGI("wallpaper color: %+.2f %+.2f %+.2f", (double)color[0], (double)color[1], (double)color[2]);
+    if (n != last || color[0] != wallpaper[0] || color[1] != wallpaper[1] || color[2] != wallpaper[2])
+        LOGI("wallpaper: %d colors, light %+.2f %+.2f %+.2f", n, (double)color[0], (double)color[1], (double)color[2]);
+    last = n;
     memcpy(wallpaper, color, sizeof(color));
 }
 
 /* Light of the given brightness that leans to the color of the wallpaper. */
 static void wallpaper_light(float light, float strength, float *rgb) {
     strength *= (float)setting("debug.a36blur.color", 100) / 100.0f;
-    for (int c = 0; c < 3; c++) rgb[c] = clamp(light + strength * wallpaper[c], 0.0f, 1.0f);
+    float color[3] = { wallpaper[0], wallpaper[1], wallpaper[2] }, sum[3] = { 0 };
+    char fixed[92] = "";
+    /* A color to use instead of the wallpaper's, such as c03060. */
+    if (__system_property_get("debug.a36blur.rgb", fixed) == 6) {
+        add_color((uint32_t)strtoul(fixed, NULL, 16), 1.0f, sum);
+        away_from_gray(sum, 1.0f, color);
+    }
+    for (int c = 0; c < 3; c++) rgb[c] = clamp(light + strength * color[c], 0.0f, 1.0f);
 }
 
 /* PIN pad buttons: as bright as light can be, in the color of the wallpaper. */
