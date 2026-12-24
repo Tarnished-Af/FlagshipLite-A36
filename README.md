@@ -83,7 +83,7 @@ See [`docs/toggles.md`](docs/toggles.md#zips-without-samsung-files) for how the 
 
 1. **Take a backup first** before flashing or modifying system overlays.
 2. Build the module zip using `./build.sh` as shown above, then copy the resulting zip to your phone's internal storage.
-3. Ensure temporary root is active (`DFRoot -> Run`), then open **KernelSU Manager > Modules > Install from storage** and select the built zip.
+3. Ensure temporary root is active (`DFRoot -> Run`, with **Automatic soft reboot** and **Start on Boot** off), then open **KernelSU Manager > Modules > Install from storage** and select the built zip.
 4. After flashing completes, perform a **Soft Reboot** (**KernelSU Manager -> Soft Reboot**) to activate the module mounts while keeping `DFRoot` loaded.
 
 ### Soft Reboot vs. Cold Reboot (Action Button)

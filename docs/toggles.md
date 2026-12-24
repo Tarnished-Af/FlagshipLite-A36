@@ -64,13 +64,15 @@ Commands: `a36ff files` lists what is missing, `a36ff import` adds what is in Do
 
 ## Setting up after a factory reset
 
-Before the reset, keep these on your PC: the module zip, the `OfflineLanguageModel` APK, and the DFRoot, KernelSU Manager and mount module files.
+Before the reset, keep these on your PC: the module zip, the 8 Samsung APKs (with a `--no-apks` zip), and the DFRoot, KernelSU Manager and Hybrid Mount files. Make sure you know your Google and Samsung account passwords; the phone can ask for them after the reset.
 
-1. Copy the module zip and the `OfflineLanguageModel` APK to the phone's Download folder. With a `--no-apks` zip, also copy the APKs, or download them from the module screen later.
-2. Run DFRoot, install the mount module in KernelSU Manager, and flash the module zip. Everything is on by default.
-3. Soft reboot. The two apps install by themselves; the language model can take a few minutes. Progress is in `/data/local/tmp/a36flagship.log`.
-4. In KernelSU Manager > Superuser, turn **Umount modules** off for the apps listed on the module screen. The module cannot do this step, because KernelSU has no command for it.
-5. Switch off what you do not want on the module screen, tap **Apply**, and soft reboot.
+1. Finish the phone's setup with internet on, and keep the firmware at `A366EXXUCDZIF`. Turn off automatic system updates. On a financed phone, wait until the finance app has set itself up, and read [`known-issues.md`](known-issues.md), section 11.
+2. Copy the module zip and all APKs to the phone's Download folder first. The module takes the APKs from there while it is being flashed, so one soft reboot is enough.
+3. In DFRoot set **Automatic soft reboot** and **Start on Boot** to off, then tap **Run**.
+4. In KernelSU Manager install Hybrid Mount and choose **OverlayFS**, not Magic. Then flash the module zip. Everything is on by default.
+5. Soft reboot, and do not touch the screen until "Phone is starting" is gone. Photo Editor and the language model install by themselves; the language model can take a few minutes. Progress is in `/data/local/tmp/a36flagship.log`.
+6. In KernelSU Manager > Superuser, turn **Umount modules** off for the apps listed on the module screen. The module cannot do this step, because KernelSU has no command for it.
+7. Run `a36ff check`. If you do not want a feature, switch it off on the module screen, tap **Apply**, and soft reboot once more.
 
 ## Phone test order
 
