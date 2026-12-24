@@ -9,7 +9,7 @@ Module version 2.0.0, tested on 24 December 2026. Its code is the same as 2.0.0-
 | **Firmware Build** | `A366EXXUCDZIF` (security patch `2026-09-05`) |
 | **Kernel** | `6.6.118-android15-8` |
 | **Bootloader / Knox** | Bootloader locked, Knox intact, SELinux Enforcing |
-| **Root Stack** | `diabl0w/DFRoot v4.7` (temporary in-memory root) + KernelSU (`diabl0w` Samsung fork v2.2 / `32687`) + **Hybrid Mount 6.3.0** (OverlayFS) |
+| **Root Stack** | [`diabl0w/DFRoot`](https://github.com/diabl0w/DFRoot) v4.7 (temporary in-memory root) + [KernelSU](https://github.com/diabl0w/KernelSU/releases) (`diabl0w` Samsung fork v2.2 / `32687`) + **Hybrid Mount 6.3.0** (OverlayFS) |
 
 ## Reboot Behavior Notes
 - **Cold reboot** clears DFRoot and all KernelSU mounts, returning `/system` to stock (though `/data` changes persist). Use the module **Action** button before planned cold reboots so `com.samsung.android.smartsuggestions` is disabled cleanly before returning to stock.
