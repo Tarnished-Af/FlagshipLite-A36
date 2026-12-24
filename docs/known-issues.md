@@ -60,8 +60,10 @@
 ## 10. "Process system isn't responding" After a Soft Reboot
 - **Symptom:** the message can appear while the phone shows "Phone is starting". It was logged 4 times on 24 December 2026, after soft reboots, first with 2.0.0-dev17. **Close app** restarts the system again.
 - **What the logs show:** `init` uses almost a full CPU core, mostly in the kernel. `servicemanager` waits for `init` to start services, and the system threads `android.fg` and `android.display` wait for those services (Knox Guard, apexd). A touch is then not answered for 10 seconds. No stuck thread is in our code.
-- **Not the cause:** mounts do not pile up over soft reboots; each target is mounted once (1,420 mounts in total).
-- **Status:** open. Why `init` is busy is not known, so a part played by the module is not ruled out. Until then, do not touch the screen before "Phone is starting" is gone, and choose **Wait** if the message appears.
+- **Likely cause:** Magic Mount. Our module adds new names to large folders (`system/priv-app`, `system/etc/permissions`, `system/lib64`), so Magic Mount mounts every stock file in them one by one: 1,420 mounts. `init` watches `/proc/mounts` and, for each new mount from a block device, searches `/sys/block` for its disk (`GetRootDisk` in AOSP `init/mount_handler.cpp`). A recording of one soft reboot shows `init` busy for about 2.5 minutes, with stacks in `newfstatat` on `/sys` paths. Samsung's own `init` was not read, so this is a strong match and not proof.
+- **Not the cause:** mounts do not pile up over soft reboots; each target is mounted once.
+- **Likely fix, not tested:** Hybrid Mount (OverlayFS) needs one mount per folder instead of one per file, and its mounts do not come from a block device.
+- **Status:** open. Do not touch the screen before "Phone is starting" is gone, and choose **Wait** if the message appears.
 
 ## 11. Finance Lock (Knox Guard) After a Soft Reboot
 - **Do not use this module on a phone that is still being paid off** (Samsung Finance+, or any other seller that uses Knox Guard).
