@@ -44,7 +44,7 @@ Nothing reboots by itself.
 
 ## Zips without Samsung files
 
-`build.sh --no-apks` packs none of the 7 APKs. With `--donor-dir` the zip still holds the 7 firmware files; without it, the zip holds no Samsung files at all.
+`build.sh --no-apks` packs none of the 7 APKs. With `--donor-dir` the zip still holds the firmware library; without it, the zip holds no Samsung files at all.
 
 - A feature with missing files stays switched on but waits, and the rest of the module works. Animations, AOD wallpaper, Camera and Gallery extras, Small extras and the language model flags need no system files.
 - The module screen shows a **Download** button for each missing APK. It opens an APKMirror search for the exact version. If the page offers several variants, take the arm64-v8a one with the size shown on the module screen.
