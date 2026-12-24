@@ -146,6 +146,16 @@ class TintTest {
         System.out.println("tint ok");
     }
 
+    /** In the launcher, which has strengths of its own. */
+    static void runOnHome() {
+        draw(100, new Region(250, 3, 0, 0, 1080, 2340, 15, 34, 255, 175, 10));
+        near(tints(100).get(0).alpha, 0.55f * 0.4125f, "app drawer tint");
+        check(SurfaceControl.lastRadius(blur(100)) == 62, "app drawer blur");
+        draw(100, new Region(44, 1, 130, 315, 820, 1587, 5, 20, 250, 185, -8));
+        check(tints(100).isEmpty() && SurfaceControl.lastRadius(blur(100)) == 11, "home edit has a light blur and no tint");
+        System.out.println("home ok");
+    }
+
     /** With debug.a36blur.behind 0. */
     static void runOnWindow() {
         draw(100, panel(1), card(1, 0));

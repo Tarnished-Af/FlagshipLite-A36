@@ -87,6 +87,17 @@ static const char *process_name(void) {
     return name;
 }
 
+/*
+ * The launcher's blur (app drawer, Recents, home screen edit) looks too heavy
+ * without One UI's own shaders. Its strengths were chosen on the phone and
+ * have settings of their own, so the shade and the lock screen keep theirs.
+ */
+static int is_launcher(void) {
+    static int known;   /* 1: yes, -1: no */
+    if (!known) known = strcmp(process_name(), "com.sec.android.app.launcher") ? -1 : 1;
+    return known > 0;
+}
+
 /* Logs each different look once per app: colors and gradient. */
 static void report(const struct blur_region *b, int index, int count) {
     static struct { float look[12]; } seen[48];
@@ -132,6 +143,9 @@ static void read_floats(JNIEnv *env, jobject region, jmethodID getter, const jfi
 #define KEYS_LIGHT 24        /* percent; measured on photos of a stock PIN pad */
 #define KEYS_COLOR 1.25f     /* how much of the wallpaper's color that light has, against white */
 #define CARDS 60             /* percent of what the curve asks for; looked most natural on the phone */
+#define HOME_SCALE 25        /* the same for the launcher, chosen on the phone */
+#define HOME_TINT 55
+#define HOME_CARDS 0
 #define WIDE_SIDE 600
 #define BLUR_LAYER (-1000)   /* the tints follow it, up to the window at 0 */
 #define FX_SURFACE_EFFECT 0x00020000
@@ -824,8 +838,8 @@ static void show_glow(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct w
 
 /* Draws the regions, the first ones ("whole") with their tints. Returns 0 if the window itself has to carry the blur. */
 static int draw_behind(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct blur_region *r, int whole, int count, const struct shape *shape) {
-    float backgrounds = (float)setting("debug.a36blur.tint", 100) / 100.0f;
-    float cards = (float)setting("debug.a36blur.cards", CARDS) / 100.0f;
+    float backgrounds = (float)(is_launcher() ? setting("debug.a36blur.home_tint", HOME_TINT) : setting("debug.a36blur.tint", 100)) / 100.0f;
+    float cards = (float)(is_launcher() ? setting("debug.a36blur.home_cards", HOME_CARDS) : setting("debug.a36blur.cards", CARDS)) / 100.0f;
     float light = (float)setting("debug.a36blur.keys", KEYS_LIGHT) / 100.0f;
     int behind = setting("debug.a36blur.behind", 1);
 
@@ -1326,7 +1340,7 @@ static void set_regions(JNIEnv *env, jclass clazz, jlong tx, jlong sc, jobjectAr
         free(shape);
     }
 
-    int scale = setting("debug.a36blur.scale", 100);
+    int scale = is_launcher() ? setting("debug.a36blur.home_scale", HOME_SCALE) : setting("debug.a36blur.scale", 100);
     int max = setting("debug.a36blur.max", 0);
     int plain = setting("debug.a36blur.plain", 0);
     for (int i = 0; i < used; i++) {

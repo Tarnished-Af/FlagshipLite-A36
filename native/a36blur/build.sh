@@ -11,7 +11,10 @@ if [ "${1:-}" = test ]; then
   javac -d "$tmp/classes" $(find "$here/test/src" -name '*.java')
   clang -O1 -fPIC -shared -Wl,-Bsymbolic -Wall -idirafter "$here/../include" "$here/a36blur.c" "$here/test/host.c" -o "$tmp/test.so"
   clang -shared -fPIC "$here/test/release.c" -o "$tmp/release.so"
-  exec java -cp "$tmp/classes" android.view.SurfaceControl "$tmp/test.so" "$tmp/release.so"
+  # In the launcher, and with the blur on the window itself.
+  app=com.sec.android.app.launcher java -cp "$tmp/classes" android.view.SurfaceControl "$tmp/test.so" "$tmp/release.so"
+  behind=0 java -cp "$tmp/classes" android.view.SurfaceControl "$tmp/test.so" "$tmp/release.so"
+  java -cp "$tmp/classes" android.view.SurfaceControl "$tmp/test.so" "$tmp/release.so"
 fi
 
 cc="clang --target=aarch64-linux-android30 -ffreestanding -fPIC -shared -nostdlib -fuse-ld=lld -O2"
