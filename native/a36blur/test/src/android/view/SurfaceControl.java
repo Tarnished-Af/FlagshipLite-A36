@@ -5,6 +5,7 @@ static native long nativeGetNativeSurfaceControlFinalizer();
 static native void behind(int on);static native int released();static native int locks();
 static void nativeSetBuffer(long t,long s,android.hardware.HardwareBuffer b,long f,java.util.function.Consumer<Object> c){if(f!=0||c!=null)throw new AssertionError();TintTest.layers.get(s).buffer=b;}
 static void nativeSetPosition(long t,long s,float x,float y){TintTest.layers.get(s).x=x;TintTest.layers.get(s).y=y;}
+static volatile int applied;static long nativeCreateTransaction(){return 77;}static void nativeApplyTransaction(long t,boolean sync,boolean oneWay){if(t!=77||sync||oneWay)throw new AssertionError();applied++;}
 static native int lastRect(int i,int side);static native int blurCount(long sc);static native int lastRadius(long sc);
 static int nativeGetLayerId(long sc){return (int)sc;}
 static void nativeSetLayer(long t,long s,int z){TintTest.layers.get(s).z=z;}

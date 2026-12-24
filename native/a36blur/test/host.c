@@ -15,8 +15,8 @@ void*dlopen(const char*p,int f){return(void*)1;}
 #include <jni.h>
 static void*field(JNIEnv*e,jobject o){jclass c=(*e)->GetObjectClass(e,o);return (*e)->GetDirectBufferAddress(e,(*e)->GetObjectField(e,o,(*e)->GetFieldID(e,c,"pixels","Ljava/nio/ByteBuffer;")));}
 static struct{void*pixels;uint32_t size[3];}hb;static int bitmap_locks,buffer_locks;
-static int bl(JNIEnv*e,jobject b,void**p){bitmap_locks++;*p=field(e,b);return 0;}
-static int bu(JNIEnv*e,jobject b){bitmap_locks--;return 0;}
+static int bl(JNIEnv*e,jobject b,void**p){__atomic_add_fetch(&bitmap_locks,1,5);*p=field(e,b);return 0;}
+static int bu(JNIEnv*e,jobject b){__atomic_sub_fetch(&bitmap_locks,1,5);return 0;}
 static void*fj(JNIEnv*e,jobject b){jclass c=(*e)->GetObjectClass(e,b);const char*n[]={"width","height","stride"};hb.pixels=field(e,b);for(int i=0;i<3;i++)hb.size[i]=(*e)->GetIntField(e,b,(*e)->GetFieldID(e,c,n[i],"I"));return &hb;}
 static void de(const void*b,uint32_t*d){memset(d,0,40);d[0]=hb.size[0];d[1]=hb.size[1];d[2]=1;d[3]=1;d[6]=hb.size[2];}
 static int lo(void*b,uint64_t u,int f,const void*r,void**p){if(b!=&hb||f!=-1||r)abort();buffer_locks++;*p=hb.pixels;return 0;}

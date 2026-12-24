@@ -2,10 +2,10 @@ package android.view;
 
 import android.graphics.Bitmap;
 
-/** A wallpaper that is dark blue on the left and red on the right. The first picture is still black. */
+/** A live wallpaper that is dark blue on the left and red on the right. The first picture is still black. */
 public class WindowManagerGlobal {
-    static final int LEFT = 0x26242c, RIGHT = 0x922e2b;
-    static volatile int shots;
+    static final int LEFT = 0x26242c, OTHER = 0x207040, RIGHT = 0x922e2b;
+    static volatile int shots, left = LEFT;
     public static IWindowManager getWindowManagerService() {
         return () -> {
             if (Thread.currentThread() == SurfaceControl.main) throw new IllegalStateException("the lock screen waits");
@@ -13,7 +13,7 @@ public class WindowManagerGlobal {
             if (shots > 0)
                 for (int y = 0; y < b.height; y++)
                     for (int x = 0; x < b.width; x++) {
-                        int c = x < 540 ? LEFT : RIGHT, at = y * b.getRowBytes() + x * 4;
+                        int c = x < 540 ? left : RIGHT, at = y * b.getRowBytes() + x * 4;
                         b.pixels.put(at, (byte) (c >> 16)).put(at + 1, (byte) (c >> 8)).put(at + 2, (byte) c).put(at + 3, (byte) 255);
                     }
             shots++;
