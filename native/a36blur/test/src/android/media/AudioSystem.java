@@ -51,6 +51,24 @@ public class AudioSystem {
         sees(4, false, false, "without a mute the call is not connected");
         expectMute(0, 0);
         setPhoneState(0, 1000);
+        /* A Wi-Fi call, with the numbers the phone sent. */
+        setParameters("g_call_state=1048608");
+        setPhoneState(1, 1000);
+        sees(1, false, false, "Wi-Fi call rings");
+        setPhoneState(4, 1000);
+        sees(3, false, true, "screening a Wi-Fi call");
+        if (!last().equals("audioParam;l_screen_call=on")) throw new AssertionError(last());
+        setPhoneState(3, 1000);
+        sees(3, false, false, "Wi-Fi call answered");
+        if (!last().equals("audioParam;l_screen_call=off")) throw new AssertionError(last());
+        setParameters("g_call_state=16777232");
+        setPhoneState(0, 1000);
+        if (!last().equals("g_call_state=16777232")) throw new AssertionError("only once: " + last());
+        setParameters("g_call_state=514");
+        setPhoneState(4, 1000);
+        sees(2, false, true, "screening a mobile call after it");
+        if (!last().equals("g_call_state=514")) throw new AssertionError("only for Wi-Fi: " + last());
+        setPhoneState(0, 1000);
         screening(2);
         setPhoneState(4, 1000);
         sees(2, false, false, "open microphone for tests");
