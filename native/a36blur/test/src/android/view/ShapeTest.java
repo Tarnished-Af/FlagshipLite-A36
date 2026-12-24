@@ -122,7 +122,19 @@ class ShapeTest {
         TintTest.check(digit + l.x < 350 && like(l.buffer.pixel(digit, 100), WindowManagerGlobal.LEFT), "a still wallpaper keeps its colors");
         int applied = SurfaceControl.applied;
         WindowManagerGlobal.left = WindowManagerGlobal.OTHER;
-        TintTest.sleep(1500);
+        TintTest.Layer old = l;
+        java.util.TreeSet<Float> steps = new java.util.TreeSet<>();
+        for (int i = 0; i < 750; i++) {
+            TintTest.sleep(2);
+            l = glowLayer(401);
+            if (l == null || l == old) continue;
+            float a = l.alpha;
+            TintTest.check(steps.isEmpty() || a >= steps.last(), "new colors only fade in");
+            steps.add(a);
+        }
+        System.out.printf("glow: %d steps from %.2f to %.2f%n", steps.size(), steps.first(), steps.last());
+        TintTest.check(steps.size() > 8 && steps.first() < 0.15f && steps.last() == 0.5f, "new colors fade in smoothly");
+        TintTest.check(old.z == -2 && old.alpha == 0 && old.x == l.x && old.y == l.y, "the old colors go away after that");
         TintTest.check(SurfaceControl.applied > applied && like(l.buffer.pixel(digit, 100), WindowManagerGlobal.OTHER), "the clock follows a live wallpaper by itself");
         applied = SurfaceControl.applied;
         TintTest.sleep(1200);
@@ -135,7 +147,21 @@ class ShapeTest {
         TintTest.draw(401, lifted(clock("05:18", "Inter", 300, 150, 450), 1));
         TintTest.check(l.buffer != before, "next minute is drawn");
         TintTest.draw(401, TintTest.panel(1));
-        TintTest.check(l.alpha == 0, "glow goes away with the clock");
+        TintTest.check(l.alpha == 0 && old.alpha == 0, "glow goes away with the clock");
+
+        /* The clock goes away in the middle of a fade. */
+        TintTest.draw(401, lifted(s, 1));
+        TintTest.sleep(700);
+        WindowManagerGlobal.left = WindowManagerGlobal.LEFT;
+        l = glowLayer(401);
+        for (int i = 0; i < 2000 && glowLayer(401) == l; i++) TintTest.sleep(1);
+        TintTest.sleep(50);
+        old = l;
+        l = glowLayer(401);
+        TintTest.check(l != old && old.alpha == 1 && l.alpha > 0 && l.alpha < 1, "old colors stay under the new ones");
+        TintTest.draw(401, TintTest.panel(1));
+        TintTest.sleep(100);
+        TintTest.check(l.alpha == 0 && old.alpha == 0, "a fade ends with the clock");
         TintTest.sleep(1200);
         int shots = WindowManagerGlobal.shots;
         TintTest.sleep(1200);

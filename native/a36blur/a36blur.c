@@ -136,6 +136,7 @@ static void read_floats(JNIEnv *env, jobject region, jmethodID getter, const jfi
 #define FX_SURFACE_BUFFER 0x00040000
 #define FORMAT_RGBA 1
 #define GLOW_LAYER (-1)
+#define OLD_GLOW_LAYER (-2)
 #define GLOW 38              /* percent of light added to the clock digits; measured on the stock preview */
 #define GLOW_COLOR 1.55f     /* how far that light leans to the color of the wallpaper */
 #define CLOCK_LIFT 0.487f    /* added to the brightness of the wallpaper under the clock */
@@ -157,6 +158,9 @@ static struct window {
     jlong blur;
     jlong tint[MAX_TINTS];
     jlong glow;
+    jlong old_glow;          /* the colors before these, under them while they fade in */
+    long fade;               /* how long that takes, in milliseconds; 0: not fading */
+    struct time fade_start;
     uint64_t glow_key;       /* what the glow layer shows; 0: nothing */
     uint64_t glow_look;      /* the same without the version of the picture */
     float glow_alpha;        /* 0: not on screen */
@@ -237,7 +241,7 @@ typedef float cells[ROWS][COLS][3];
 static cells picture;                /* 0 to 1; guarded by windows_lock, like the next three */
 static int picture_version;          /* 0: no picture yet */
 static int32_t picture_size[2];
-static int capturing;
+static int capturing, fading;
 static long picture_time;
 static int picture_state;            /* 0: not set up, 1: ready, -1: not available */
 static JavaVM *java;
@@ -346,7 +350,8 @@ static int capture(JNIEnv *env) {
     return ok;
 }
 
-static int repaint(JNIEnv *env);
+static int repaint(JNIEnv *env, long fade);
+static void *fade_thread(void *unused);
 
 /*
  * On its own thread, so that the lock screen does not wait for it. Live
@@ -366,8 +371,11 @@ static void *capture_thread(void *unused) {
             clock_gettime(1, &start);
             result = capture(env);
             long took = passed(&start);
-            int visible = result >= 0 && setting("debug.a36blur.live", 1) ? repaint(env) : 0;
-            if (result == 2 && setting("debug.a36blur.trace", 0)) LOGI("trace: new colors, picture %ld ms, all %ld ms", took, passed(&start));
+            /* The last colors have to be there first. New ones take as long as the next picture, so a moving wallpaper never makes them stop. */
+            for (int i = 0; fading && i < 80; i++) nanosleep(&(struct time){ 0, 10000000 }, NULL);
+            long fade = took + 130 < 200 ? 200 : took + 130 > 600 ? 600 : took + 130;
+            int visible = result >= 0 && setting("debug.a36blur.live", 1) ? repaint(env, fade) : 0;
+            if (result == 2 && setting("debug.a36blur.trace", 0)) LOGI("trace: new colors, picture %ld ms, all %ld ms, fade %ld ms", took, passed(&start), fade);
             (*env)->PopLocalFrame(env, NULL);
             /* At first the wallpaper may still be black or fading in. */
             if (result < 0 || (passed(&began) > 1000 && (!result || !visible))) break;
@@ -495,6 +503,8 @@ static struct window *find_window(JNIEnv *env, jclass sc_class, jlong tx, int la
         for (int i = 0; i < MAX_TINTS; i++) let_go(env, sc_class, tx, &w->tint[i]);
         w->layer_id = layer_id;
         let_go(env, sc_class, tx, &w->glow);
+        let_go(env, sc_class, tx, &w->old_glow);
+        w->fade = 0;
         w->glow_key = 0;
         w->glow_alpha = 0.0f;
         drop_mask(env, w);
@@ -660,15 +670,59 @@ static int paint_glow(JNIEnv *env, jclass sc_class, jlong tx, struct window *w) 
     return ok;
 }
 
-/* Gives the clock the colors of a new picture. Returns 0 if no clock is on screen. */
-static int repaint(JNIEnv *env) {
-    static jlong tx;
+/* Shows the glow. While new colors fade in, the old ones stay under them. */
+static void show_colors(JNIEnv *env, jclass sc_class, jlong tx, struct window *w) {
+    float part = w->fade ? clamp((float)passed(&w->fade_start) / (float)w->fade, 0.0f, 1.0f) : 1.0f;
+    if (part >= 1.0f) w->fade = 0;
+    set_alpha(env, sc_class, tx, w->glow, w->glow_alpha * part);
+    if (w->old_glow) set_alpha(env, sc_class, tx, w->old_glow, part < 1.0f ? w->glow_alpha : 0.0f);
+}
+
+static jlong own_transaction(JNIEnv *env) {
+    static jlong tx;   /* guarded by windows_lock */
+    if (!tx) tx = (*env)->CallStaticLongMethod(env, c_surface, s_new_transaction);
+    return tx;
+}
+
+static void apply_own(JNIEnv *env, jlong tx) {
+    if (!(*env)->ExceptionCheck(env)) (*env)->CallStaticVoidMethod(env, c_surface, s_apply, tx, (jboolean)0, (jboolean)0);
+}
+
+/* Moves the fades on, once per frame at 60 Hz, until all are done. The pictures are taken meanwhile. */
+static void *fade_thread(void *unused) {
+    (void)unused;
+    JNIEnv *env = NULL;
+    int attached = !(*java)->AttachCurrentThread(java, (void *)&env, NULL);
+    for (int going = 1; going;) {
+        nanosleep(&(struct time){ 0, 16000000 }, NULL);
+        going = 0;
+        pthread_mutex_lock(windows_lock);
+        jlong tx = attached ? own_transaction(env) : 0;
+        int changed = 0;
+        for (int i = 0; i < MAX_WINDOWS && tx; i++) {
+            struct window *w = &windows[i];
+            if (!w->fade || !w->glow) continue;
+            show_colors(env, c_surface, tx, w);
+            changed = 1;
+            going |= w->fade > 0;
+        }
+        if (changed) apply_own(env, tx);
+        if (attached && (*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); going = 0; }
+        if (!going) fading = 0;
+        pthread_mutex_unlock(windows_lock);
+    }
+    if (attached) (*java)->DetachCurrentThread(java);
+    return NULL;
+}
+
+/* Gives the clock the colors of a new picture, over the given time. Returns 0 if no clock is on screen. */
+static int repaint(JNIEnv *env, long fade) {
     int visible = 0, painted = 0;
     /* 2 is on, 0 is not known; the wallpaper is not worth following in Always On Display. */
     int screen = setting("debug.tracing.screen_state", 0);
     if (!can_apply || (screen && screen != 2)) return 0;
     pthread_mutex_lock(windows_lock);
-    if (!tx) tx = (*env)->CallStaticLongMethod(env, c_surface, s_new_transaction);
+    jlong tx = own_transaction(env);
     for (int i = 0; i < MAX_WINDOWS && tx && glow_ready && !(*env)->ExceptionCheck(env); i++) {
         struct window *w = &windows[i];
         long age = passed(&w->glow_time);
@@ -677,13 +731,34 @@ static int repaint(JNIEnv *env) {
         visible = 1;
         uint64_t key = w->glow_look * 257 + (uint64_t)picture_version;
         /* While the clock moves, One UI's own transactions paint it. */
-        if (key == w->glow_key || age < 150) continue;
+        if (key == w->glow_key || age < 150 || w->fade) continue;
         w->paint.local = 1;
-        if (!paint_glow(env, c_surface, tx, w)) break;
+        if (w->old_glow) {
+            jlong layer = w->old_glow;
+            w->old_glow = w->glow;
+            w->glow = layer;
+            (*env)->CallStaticVoidMethod(env, c_surface, s_set_layer, tx, w->old_glow, OLD_GLOW_LAYER);
+            (*env)->CallStaticVoidMethod(env, c_surface, s_set_layer, tx, w->glow, GLOW_LAYER);
+            (*env)->CallStaticVoidMethod(env, c_surface, s_set_position, tx, w->glow, (jdouble)w->paint.x, (jdouble)w->paint.y);
+            w->fade = fade;
+            clock_gettime(1, &w->fade_start);
+        }
+        if (!paint_glow(env, c_surface, tx, w)) { w->fade = 0; w->glow_key = 0; break; }
+        if (w->old_glow) {
+            clock_gettime(1, &w->fade_start);  /* painting took some time */
+            show_colors(env, c_surface, tx, w);
+        }
         w->glow_key = key;
         painted = 1;
     }
-    if (painted && !(*env)->ExceptionCheck(env)) (*env)->CallStaticVoidMethod(env, c_surface, s_apply, tx, (jboolean)0, (jboolean)0);
+    if (painted) apply_own(env, tx);
+    if (painted && !fading) {
+        long thread = 0;
+        fading = !pthread_create(&thread, NULL, fade_thread, NULL);
+        if (fading) pthread_detach(thread);
+        else for (int i = 0; i < MAX_WINDOWS; i++)
+            if (windows[i].fade) { windows[i].fade = 0; show_colors(env, c_surface, tx, &windows[i]); apply_own(env, tx); }
+    }
     pthread_mutex_unlock(windows_lock);
     if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); return 0; }
     return visible;
@@ -706,11 +781,16 @@ static void show_glow(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct w
         uint64_t key = (g->key * 257 + (uint64_t)percent) * 1009 + (uint64_t)richness;
         if (p.local) key = (key * 4099 + (uint64_t)p.x) * 4099 + (uint64_t)p.y;
         for (int c = 0; c < 3; c++) key = key * 257 + (uint64_t)(p.light[c] * 255.0f) + 1;
+        /* If only the picture is new, repaint() fades to it once the clock is at rest. */
+        int later = p.local && w->glow_key && w->glow_look == key && w->glow_alpha > 0.0f && w->mask && w->old_glow && setting("debug.a36blur.live", 1);
         w->glow_look = key;
         key = key * 257 + (uint64_t)(p.local ? picture_version : 0);
-        if (key != w->glow_key) {
+        /* repaint() needs the mask, which goes away with the clock. */
+        if (!later && (key != w->glow_key || !w->mask)) {
             w->glow_key = 0;
             w->paint = p;
+            w->fade = 0;
+            if (can_apply && p.follow) have_layer(env, sc_class, tx, sc, &w->old_glow, OLD_GLOW_LAYER, FORMAT_RGBA, FX_SURFACE_BUFFER);
             if (draw_mask(env, w, g, width, height) && have_layer(env, sc_class, tx, sc, &w->glow, GLOW_LAYER, FORMAT_RGBA, FX_SURFACE_BUFFER) &&
                 paint_glow(env, sc_class, tx, w)) w->glow_key = key;
             if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
@@ -726,10 +806,16 @@ static void show_glow(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct w
     int shown = wanted && w->glow_key;
     w->glow_alpha = shown ? g->alpha : 0.0f;
     clock_gettime(1, &w->glow_time);
-    if (!shown) drop_mask(env, w);
+    if (!shown) {
+        drop_mask(env, w);
+        w->fade = 0;
+    }
     if (!w->glow) return;
-    set_alpha(env, sc_class, tx, w->glow, shown ? g->alpha : 0.0f);
-    if (shown) (*env)->CallStaticVoidMethod(env, sc_class, s_set_position, tx, w->glow, (jdouble)(g->bounds.left - 1 + g->dx), (jdouble)(g->bounds.top - 1 + g->dy));
+    show_colors(env, sc_class, tx, w);
+    if (!shown) return;
+    jdouble x = g->bounds.left - 1 + g->dx, y = g->bounds.top - 1 + g->dy;
+    (*env)->CallStaticVoidMethod(env, sc_class, s_set_position, tx, w->glow, x, y);
+    if (w->old_glow) (*env)->CallStaticVoidMethod(env, sc_class, s_set_position, tx, w->old_glow, x, y);
 }
 
 /* Draws the regions, the first ones ("whole") with their tints. Returns 0 if the window itself has to carry the blur. */
