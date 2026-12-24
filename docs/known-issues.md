@@ -62,12 +62,19 @@
 - **What the logs show:** `init` uses almost a full CPU core, mostly in the kernel. `servicemanager` waits for `init` to start services, and the system threads `android.fg` and `android.display` wait for those services (Knox Guard, apexd). A touch is then not answered for 10 seconds. No stuck thread is in our code.
 - **Likely cause:** Magic Mount. Our module adds new names to large folders (`system/priv-app`, `system/etc/permissions`, `system/lib64`), so Magic Mount mounts every stock file in them one by one: 1,420 mounts. `init` watches `/proc/mounts` and, for each new mount from a block device, searches `/sys/block` for its disk (`GetRootDisk` in AOSP `init/mount_handler.cpp`). A recording of one soft reboot shows `init` busy for about 2.5 minutes, with stacks in `newfstatat` on `/sys` paths. Samsung's own `init` was not read, so this is a strong match and not proof.
 - **Not the cause:** mounts do not pile up over soft reboots; each target is mounted once.
-- **Likely fix, not tested:** Hybrid Mount (OverlayFS) needs one mount per folder instead of one per file, and its mounts do not come from a block device.
-- **Status:** open. Do not touch the screen before "Phone is starting" is gone, and choose **Wait** if the message appears.
+- **Fix:** use Hybrid Mount in OverlayFS mode, not Magic Mount. It needs one mount per folder, and its mounts do not come from a block device. Measured on the phone on 24 December 2026:
+
+  | Soft reboot with | Mounts | `init` CPU time |
+  | --- | --- | --- |
+  | Magic Mount rs, module on | 1,420 | 137 s |
+  | no mount module, module off | 205 | under 7 s |
+  | Hybrid Mount 6.3.0 (OverlayFS), module on | 208 | about 3 s |
+
+- **Status:** fixed by the switch in the first soft reboot tested; the message did not appear.
 
 ## 11. Finance Lock (Knox Guard) After a Soft Reboot
 - **Do not use this module on a phone that is still being paid off** (Samsung Finance+, or any other seller that uses Knox Guard).
 - **Symptom:** on 24 December 2026, after a soft reboot with 2.0.0-dev21, the phone was locked with "Your phone is locked because Device Services was uninstalled without authorisation".
 - **What the log shows:** the app (`com.samsung.android.kgclient`) was installed and enabled. The Knox Guard hardware service took 63 seconds to answer, and the lock was set within a second of the answer. At the soft reboot before, the same check passed. The likely reason is the busy `init` of section 10. A recorder for `init` was running at the time and may have made it slower.
 - **What helped:** one normal restart (`adb reboot`), which starts the original system without root or module. The lock was gone. This is a single case; if the lock stays, contact the finance company.
-- **Status:** open. Do not soft reboot a financed phone until section 10 is solved.
+- **Status:** with Hybrid Mount the start is fast again (section 10) and the lock did not come back in the first test. A financed phone still carries a risk that we cannot rule out.

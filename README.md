@@ -22,7 +22,7 @@ A KernelSU module for the Samsung Galaxy A36 5G (`SM-A366E`, `A366EXXUCDZIF`, On
 
 - **Not for financed phones:** a soft reboot can trigger the finance lock (Knox Guard, for example Samsung Finance+). See [`docs/known-issues.md`](docs/known-issues.md), section 11.
 - **Firmware Scope:** Tested only on `SM-A366E` with `A366EXXUCDZIF`; other firmware may break.
-- **Requirements:** `DFRoot` temporary root and `KernelSU` with **Hybrid Mount** (OverlayFS) enabled.
+- **Requirements:** `DFRoot` temporary root and `KernelSU` with **Hybrid Mount** (OverlayFS) enabled. Do not use Magic Mount: it makes the phone start very slowly after a soft reboot (see [`docs/known-issues.md`](docs/known-issues.md), section 10).
 - **Disk Space:** Reserve **~10–12 GB** of free internal storage for copying/staging the ~0.7 GB module zip and the separate 3.13 GB `OfflineLanguageModel` APK, installing `PhotoEditor` (`3.9.09.16`) and `OfflineLanguageModel` (`4.0.01.19`) to `/data/app/`, and package extraction/cache overhead.
 
 See [`docs/tested-on.md`](docs/tested-on.md) for the tested device and reboot environment details.
