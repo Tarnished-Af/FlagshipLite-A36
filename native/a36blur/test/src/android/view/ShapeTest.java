@@ -116,6 +116,18 @@ class ShapeTest {
         System.out.printf("glow %dx%d at %.0f,%.0f: %d full, %d soft, %d wrong pixels%n", l.buffer.width, l.buffer.height, l.x, l.y, full, soft, wrong);
         TintTest.check(full > 20000 && soft > 500 && wrong < full / 50, "glow has the shape of the digits, with soft edges");
 
+        TintTest.sleep(500);
+        int digit = 0;
+        while (l.buffer.pixel(digit, 100) >>> 24 != 255) digit++;
+        TintTest.check(digit + l.x < 350 && like(l.buffer.pixel(digit, 100), WindowManagerGlobal.LEFT), "a still wallpaper keeps its colors");
+        int applied = SurfaceControl.applied;
+        WindowManagerGlobal.left = WindowManagerGlobal.OTHER;
+        TintTest.sleep(1500);
+        TintTest.check(SurfaceControl.applied > applied && like(l.buffer.pixel(digit, 100), WindowManagerGlobal.OTHER), "the clock follows a live wallpaper by itself");
+        applied = SurfaceControl.applied;
+        TintTest.sleep(1200);
+        TintTest.check(SurfaceControl.applied == applied, "nothing is painted while the wallpaper is still");
+
         Object before = l.buffer;
         int made = android.graphics.Bitmap.made;
         for (int i = 0; i < 5; i++) TintTest.draw(401, lifted(s, 1));
@@ -124,6 +136,10 @@ class ShapeTest {
         TintTest.check(l.buffer != before, "next minute is drawn");
         TintTest.draw(401, TintTest.panel(1));
         TintTest.check(l.alpha == 0, "glow goes away with the clock");
+        TintTest.sleep(1200);
+        int shots = WindowManagerGlobal.shots;
+        TintTest.sleep(1200);
+        TintTest.check(WindowManagerGlobal.shots == shots, "no pictures without a clock on screen");
         TintTest.check(android.hardware.HardwareBuffer.open == 0 && SurfaceControl.locks() == 0, "nothing left open");
 
         java.awt.geom.Path2D noise = new java.awt.geom.Path2D.Float();

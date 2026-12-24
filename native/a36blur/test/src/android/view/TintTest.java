@@ -87,7 +87,10 @@ class TintTest {
         draw(300, pad);
         for (Layer k : tints(300)) check(k.color[0] == 1 && k.color[2] == 1, "white buttons until there is a picture");
         for (int i = 0; i < 100 && WindowManagerGlobal.shots < 2; i++) sleep(50);
-        sleep(300);
+        sleep(1600);
+        int shots = WindowManagerGlobal.shots;
+        sleep(1100);
+        check(shots == WindowManagerGlobal.shots && shots < 9, "no more pictures without a clock");
         draw(300, pad);
         check(tints(300).size() == 13, "PIN pad: 13 buttons, background without tint");
         for (Layer k : tints(300)) { near(k.alpha, 0.12f, "button alpha"); check(k.crop.top == 900, "button place"); }
@@ -95,7 +98,7 @@ class TintTest {
 
         Layer left = tints(300).get(0), right = tints(300).get(12);
         check(left.color[2] == 1 && left.color[0] > 0.9f, "button over dark blue"); check(right.color[0] == 1 && right.color[1] < 0.5f, "button over red");
-        check(WindowManagerGlobal.shots == 2 && android.graphics.Bitmap.open == 0, "wallpaper is not asked every time, and is given back");
+        check(android.graphics.Bitmap.open == 0, "pictures are given back");
 
         int made = layers.size();
         draw(300, panel(1), card(1, 0), card(1, 1));
