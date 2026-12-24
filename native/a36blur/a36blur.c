@@ -1254,9 +1254,19 @@ static int (*set_parameters)(const void *text);
 static void (*text_new)(void *text, const char *value);
 static void (*text_delete)(void *text);
 
+static int wifi_call;
+
+static int send_parameters(const char *text) {
+    void *string = NULL;  /* android::String8 is one pointer */
+    text_new(&string, text);
+    int status = set_parameters(&string);
+    text_delete(&string);
+    return status;
+}
+
 static jint set_audio_parameters(JNIEnv *env, jclass clazz, jstring value) {
     (void)clazz;
-    static const char mode[] = "g_interpreter_mode=";
+    static const char mode[] = "g_interpreter_mode=", call[] = "g_call_state=";
     const char *text = value ? (*env)->GetStringUTFChars(env, value, NULL) : NULL;
     if (value && !text) return -1;
     if (text && !strncmp(text, mode, sizeof(mode) - 1) && strcmp(text + sizeof(mode) - 1, "0") && setting("debug.a36blur.interpreter", 1)) {
@@ -1264,10 +1274,9 @@ static jint set_audio_parameters(JNIEnv *env, jclass clazz, jstring value) {
         (*env)->ReleaseStringUTFChars(env, value, text);
         return 0;
     }
-    void *string = NULL;  /* android::String8 is one pointer */
-    text_new(&string, text ? text : "");
-    int status = set_parameters(&string);
-    text_delete(&string);
+    /* Telecom says what kind of call it is before it sets the phone state. */
+    if (text && !strncmp(text, call, sizeof(call) - 1)) wifi_call = (strtoul(text + sizeof(call) - 1, NULL, 10) & 0x100000) != 0;
+    int status = send_parameters(text ? text : "");
     if (text) (*env)->ReleaseStringUTFChars(env, value, text);
     /* As this firmware's own function reports it: fine, audio server died, or failed. */
     return status == 0 ? 0 : status == -32 ? 100 : 1;
@@ -1278,7 +1287,11 @@ static jint set_audio_parameters(JNIEnv *env, jclass clazz, jstring value) {
  * call's sound only in mode 2 (IN_CALL), so the caller hears nothing. With the
  * setting on, only the audio server sees mode 2; apps still see mode 4. That
  * also connects the microphone, so it is muted until the mode changes: One UI
- * is not told, and what it asks for meanwhile is done afterwards. Setting: 1 is
+ * is not told, and what it asks for meanwhile is done afterwards.
+ *
+ * The sound of Wi-Fi calls does not pass the modem. They use mode 3
+ * (IN_COMMUNICATION), where the audio server can put a voice into the call. Text
+ * Call asks for that with l_screen_call, so we do the same. Setting: 1 is
  * on, 2 is on with the microphone open (for tests), 0 is off.
  */
 static int (*set_phone_state)(int state, unsigned uid);
@@ -1286,6 +1299,7 @@ static int (*mute_microphone)(_Bool on);
 static int (*microphone_muted)(_Bool *on);
 static long mute_lock[8];         /* zero is an unlocked pthread mutex */
 static int screened;              /* we keep the microphone muted */
+static int voice_in_call;         /* we asked for the voice in a Wi-Fi call */
 static _Bool wanted_mute;         /* what One UI wants */
 
 static jint audio_result(int status) { return status == 0 ? 0 : status == -32 ? 100 : 1; }
@@ -1315,15 +1329,23 @@ static void stop_screening(void) {
 static jint set_audio_phone_state(JNIEnv *env, jclass clazz, jint state, jint uid) {
     (void)env, (void)clazz;
     int screening = state == 4 ? setting("debug.a36blur.screening", 0) : 0, used = state, muted = 0;
-    if (screening > 0) {
+    if (screening > 0 && (!wifi_call || setting("debug.a36blur.screening_wifi", 1))) {
         /* Better a silent greeting than a caller who listens to the room. */
         muted = screening != 2 ? start_screening() : 0;
-        if (!muted) used = 2;
+        if (!muted) used = wifi_call ? 3 : 2;
         else LOGE("cannot mute the microphone: %d; Call Screening stays silent", muted);
+    }
+    if (voice_in_call && used == state) {
+        voice_in_call = 0;
+        LOGI("voice in the Wi-Fi call off: %d", send_parameters("audioParam;l_screen_call=off"));
     }
     int status = set_phone_state(used, (unsigned)uid);
     if (used == state) stop_screening();
     else if (screened) mute_microphone(1);  /* the call's sound is new, so once more */
+    if (used == 3 && state == 4) {
+        voice_in_call = 1;
+        LOGI("voice in the Wi-Fi call on: %d", send_parameters("audioParam;l_screen_call=on"));
+    }
     LOGI("phone state %d, sent as %d%s: %d", state, used, screened ? " with the microphone muted" : "", status);
     return audio_result(status);
 }

@@ -53,6 +53,7 @@
 - **2.0.0-dev14:** Interpreter live audio works. The clock follows a moving live wallpaper, but its colors change in visible jumps. The big clock is still invisible while it stretches (still wallpaper): the log shows that One UI sends no clock shape for 0.5 to 0.9 seconds after waking.
 - **2.0.0-dev15:** the clock colors follow a live wallpaper about half a second behind, which the maintainer accepts.
 - **2.0.0-dev16:** Call Screening on a Wi-Fi call with `screening 1`: the greeting stays silent and stuck at its first words. On a call over the mobile network the greeting works; the caller also hears the microphone.
+- **2.0.0-dev17:** one "system isn't responding" message right after the soft reboot, while the phone was at 97% CPU; no thread was in our code and it did not come back. In a screened mobile call the log shows the microphone muted, the whole greeting played, and the mute button working after the call was answered. Text Call works on Wi-Fi calls.
 - **2.0.0-dev:** flash over 1.11.2, and turning Animations, Live blur and Now Brief off, passed.
 
 ## Summary

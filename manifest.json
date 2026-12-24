@@ -268,8 +268,8 @@
       "path": "system/lib64/libcompiler_rt.so",
       "feature": "live_blur",
       "file": "native/prebuilt/libcompiler_rt.so",
-      "size": 102880,
-      "sha256": "1c7ecf94a34ce10ae6a1c9f8dc8c734e33e74fb075ab9173e3de38d868f0eb2d",
+      "size": 103440,
+      "sha256": "c4a134a87f130eef3da5f2a348566ade34428cbafc298f1e68c0900dca97ec63",
       "source": "native/a36blur (our own code and LLVM compiler-rt builtins)"
     }
   ],
