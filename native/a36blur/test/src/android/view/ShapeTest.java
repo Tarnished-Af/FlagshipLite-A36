@@ -93,12 +93,12 @@ class ShapeTest {
         int wrong = 0, full = 0, soft = 0;
         for (int y = 0; y < l.buffer.height; y++)
             for (int x = 0; x < l.buffer.width; x++) {
-                int p = l.buffer.pixel(x, y), light = p & 255, a = p >>> 24;
-                TintTest.check(light == (p >> 8 & 255) && light == (p >> 16 & 255) && a <= light, "glow is white and adds light");
+                int p = l.buffer.pixel(x, y), light = p & 255, green = p >> 8 & 255, blue = p >> 16 & 255, a = p >>> 24;
+                TintTest.check(light >= blue && blue >= green && a <= green, "glow has the wallpaper's color and adds light");
                 boolean in = s.contains(x + l.x + 0.5, y + l.y + 0.5);
-                if (light == 92 && a == 20) full++;
+                if (Math.abs(light - 171) < 4 && Math.abs(green - 72) < 4 && Math.abs(blue - 112) < 4 && a == 13) full++;
                 else if (light > 0) soft++;
-                if (in != light > 46) wrong++;
+                if (in != light > 85) wrong++;
             }
         System.out.printf("glow %dx%d at %.0f,%.0f: %d full, %d soft, %d wrong pixels%n", l.buffer.width, l.buffer.height, l.x, l.y, full, soft, wrong);
         TintTest.check(full > 20000 && soft > 500 && wrong < full / 50, "glow has the shape of the digits, with soft edges");
