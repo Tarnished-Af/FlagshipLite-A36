@@ -5,7 +5,7 @@
 - **Symptom before the fix:** with the module on and the phone's own library, the app crashed: `C2paLib.getVersion() UnsatisfiedLinkError`. Until 2.0.0-dev20 the module replaced the library with the one from the Galaxy S25 Ultra (`S938BXXUCDZIF`).
 - **Cause (read from the app's code):** the app supports both libraries and picks by `SEC_FLOATING_FEATURE_COMMON_CONFIG_AI_VERSION`. From 20261 it uses the newer code, which calls functions that the A36's library (8,002,920 bytes) lacks. Stock has no such flag; the module sets 20263 for other apps.
 - **Fix:** since 2.0.0-dev21 our library (`libcompiler_rt.so`, part of the Live blur feature) takes that flag out in the Visual Cloud Core process only, before the app's code runs. The app then uses its code for the A36's own library. Nothing about the record is changed or skipped by us.
-- **Status:** not yet tested on the phone. With Live blur off there is no fix, and AI edits may crash the app. `logcat -d -s a36blur | grep "Visual Cloud"` shows that it ran; `logcat -d | grep DPS:` shows which code the app picked (`Loading V1 adapter`).
+- **Status:** works on the phone since 2.0.0-dev21: a Generative edit saved as a copy contains the C2PA record, written by the A36's own library. Reverting the edit also removes the record. With Live blur off there is no fix, and AI edits may crash the app. `logcat -d -s a36blur | grep "Visual Cloud"` shows that it ran; `logcat -d | grep DPS:` shows which code the app picked (`C2paLibV1Adapter`).
 
 ## 2. Lockscreen Clock "Water-Drop" Glass Blur Bug
 - **Symptom:** Enabling the water-drop glass blur toggle next to clock colors in Lockscreen customization blurs the entire lockscreen wallpaper (`[0, 0, 1080, 2340]`) instead of clipping the blur to the clock glyph paths.
@@ -56,3 +56,9 @@
 - **Change:** From 1.11.3 the 3.13 GB `OfflineLanguageModel` (`com.samsung.android.offline.languagemodel` `4.0.01.19`) is not packed into the module zip. `build.sh` copies the unchanged APK next to the zip and lists both files in `SHA256SUMS`.
 - **Use:** it is needed only for offline Interpreter translation. Install it once as a normal app (tap the file, or `adb install`); it survives cold reboots. It is not available from Galaxy Store for the A36 ("This content isn't compatible").
 - **Not tested:** whether Interpreter text translation works without it.
+
+## 10. "Process system isn't responding" After a Soft Reboot
+- **Symptom:** the message can appear while the phone shows "Phone is starting". It was logged 4 times on 24 December 2026, after soft reboots, first with 2.0.0-dev17. **Close app** restarts the system again.
+- **What the logs show:** `init` uses almost a full CPU core, mostly in the kernel. `servicemanager` waits for `init` to start services, and the system threads `android.fg` and `android.display` wait for those services (Knox Guard, apexd). A touch is then not answered for 10 seconds. No stuck thread is in our code.
+- **Not the cause:** mounts do not pile up over soft reboots; each target is mounted once (1,420 mounts in total).
+- **Status:** open. Why `init` is busy is not known, so a part played by the module is not ruled out. Until then, do not touch the screen before "Phone is starting" is gone, and choose **Wait** if the message appears.
