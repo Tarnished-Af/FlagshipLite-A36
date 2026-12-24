@@ -1,6 +1,6 @@
 # Feature Toggles
 
-**Status:** tested on a computer with stand-in files (`tests/toggles.sh`), not yet on a phone.
+**Status:** tested on a computer with stand-in files (`tests/toggles.sh`). On the phone, Animations, Live blur, Now Brief and Photo Assist were switched off and Animations, Now Brief and Photo Assist back on; the other switches have not been tried there one by one.
 
 ## Features
 
@@ -58,7 +58,7 @@ Commands: `a36ff files` lists what is missing, `a36ff import` adds what is in Do
 
 `photo_assist` and `offline_llm` each have an app that lives in `/data`. `build.sh` writes the list to `features/apps.tsv` from `manifest.json`.
 
-- **Install:** `boot-completed.sh` installs the app after the soft reboot if the feature is on and the app is missing or older. Photo Editor is in the zip. The language model is 3.13 GB, so the module looks for it in the phone's Download folder under any file name, and checks its size and SHA-256 before installing. After that the file in Download can be deleted.
+- **Install:** `boot-completed.sh` installs the app after the soft reboot if the feature is on and the app is missing or older. Photo Editor comes from the zip, or from Download with a `--no-apks` zip such as the release. The language model is 3.13 GB, so the module looks for it in the phone's Download folder under any file name, and checks its size and SHA-256 before installing. After that the file in Download can be deleted.
 - **Buttons:** the module screen shows **Download** (opens an APKMirror search for the exact version) when the file is missing, and **Install now** when it is there. The command is `a36ff install offline_llm`.
 - **Remove:** happens only when you switch the feature off, once, after the next soft reboot. Switching it back on before the reboot cancels it. An app you later install by hand is left alone.
 
@@ -80,7 +80,7 @@ Before the reset, keep these on your PC: the module zip, the 8 Samsung APKs (wit
 
 Change one feature per soft reboot. After each: `a36ff check`, `adb logcat -b crash -d`, and the permission comparison.
 
-1. Flash with everything on. `a36ff check` must report no differences, and all features must work as in 1.11.3.
+1. Flash with everything on. `a36ff check` must report no differences, and all features must work.
 2. `animations` off, then on. This proves that toggling works at all with your mount module.
 3. `aod_wallpaper`, `extras`, `camera_gallery`, `offline_llm`.
 4. `camera_share`, `interpreter`, `nl_search`, `photo_assist`, `galaxy_ai_core`.

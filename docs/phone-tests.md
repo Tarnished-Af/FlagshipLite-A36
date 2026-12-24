@@ -8,7 +8,9 @@
 - **Root / Mount Stack:** `DFRoot` + KernelSU **Hybrid Mount**
 - **Iteration method:** Soft reboot is sufficient when testing changes to `system/lib64/*.so` module-mounted libraries.
 
-## Library Ablation Results (User-Reported)
+## Library Ablation Results (User-Reported, version 1.x)
+
+Version 2.0.0 no longer uses any of these Galaxy S25 Ultra libraries.
 
 | Test | Change Tested | Observed Result (User-Reported) | Build Decision |
 | --- | --- | --- | --- |
@@ -57,6 +59,7 @@
 - **2.0.0-dev18:** Call Screening works on mobile and Wi-Fi calls: the caller hears the greeting and nothing of the room, and both sides hear each other after answering. A few calls soon after the soft reboot offered only Text Call; after that, 8 of 8 calls (4 locked, 4 unlocked) offered Call Screening.
 - **2.0.0-dev21:** AI edits work with the A36's own C2PA library: a Generative edit saved as a copy contains the record. "Process system isn't responding" appeared after the soft reboot; the logs show the same message after 3 earlier soft reboots that day (Known Issues, last section).
 - **2.0.0-dev21 on Hybrid Mount 6.3.0 (OverlayFS):** `a36ff check` reports no differences, our library is loaded in SystemUI and `system_server`, and the maintainer reports that all features work. The soft reboot is fast and shows no message.
+- **2.0.0:** same code as 2.0.0-dev21; only the version number differs.
 - **2.0.0-dev:** flash over 1.11.2, and turning Animations, Live blur and Now Brief off, passed.
 
 ## Summary
