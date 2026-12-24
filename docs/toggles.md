@@ -64,6 +64,8 @@ Commands: `a36ff files` lists what is missing, `a36ff import` adds what is in Do
 
 ## Setting up after a factory reset
 
+These steps have not been tested on a freshly reset phone. The setup screens may also offer or force a firmware update, which the module does not support.
+
 Before the reset, keep these on your PC: the module zip, the 8 Samsung APKs (with a `--no-apks` zip), and the DFRoot, KernelSU Manager and Hybrid Mount files. Make sure you know your Google and Samsung account passwords; the phone can ask for them after the reset.
 
 1. Finish the phone's setup with internet on, and keep the firmware at `A366EXXUCDZIF`. Turn off automatic system updates. On a financed phone, wait until the finance app has set itself up, and read [`known-issues.md`](known-issues.md), section 11.

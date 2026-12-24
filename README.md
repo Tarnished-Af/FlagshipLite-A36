@@ -4,7 +4,7 @@ Author: **Tarnished-Af**
 
 Inspired by [enderbk0/a36toflagship](https://github.com/enderbk0/a36toflagship) (v1.0.7) and [ducthoe/A56-To-Flagship](https://github.com/ducthoe/A56-To-Flagship)
 
-A KernelSU module for the Samsung Galaxy A36 5G (`SM-A366E`, `A366EXXUCDZIF`, One UI 9 / Android 17) that enables Galaxy AI features (Photo Assist, Now Brief, Interpreter text translation, natural-language Gallery search), live blur, HighEnd launcher animations and AOD fullscreen. Each feature has its own on/off switch (see [Turning Features On and Off](#turning-features-on-and-off)). Version 2.0.0-dev: the switches have **not been tested on a phone yet**; the last phone-tested release is 1.11.3. Tested items are listed in [`docs/phone-tests.md`](docs/phone-tests.md).
+A KernelSU module for the Samsung Galaxy A36 5G (`SM-A366E`, `A366EXXUCDZIF`, One UI 9 / Android 17) that enables Galaxy AI features (Photo Assist, Now Brief, Interpreter, Call Screening, natural-language Gallery search), live blur, HighEnd launcher animations and AOD fullscreen. Each feature has its own on/off switch (see [Turning Features On and Off](#turning-features-on-and-off)). Version 2.0.0 also fixes Interpreter live audio and adds Call Screening, both tested on the phone. Not tested: a fresh install after a factory reset.
 
 > **No Samsung files are included in this repository.**
 > This repository contains only the module scripts (`module/`), `build.sh`, `tests/`, documentation (`docs/`), `patch/floating_feature.patch.tsv`, and `manifest.json` describing the required external Samsung APKs.
@@ -100,7 +100,7 @@ See [`docs/toggles.md`](docs/toggles.md#zips-without-samsung-files) for how the 
 
 ## Turning Features On and Off
 
-Everything is on after a fresh flash, which matches 1.11.3. To change that, open the module's screen in **KernelSU Manager > Modules**, or use a root shell:
+Everything is on after a fresh flash. To change that, open the module's screen in **KernelSU Manager > Modules**, or use a root shell:
 
 ```sh
 F=/data/adb/modules/a36_flagship_clean/bin/a36ff
@@ -145,6 +145,8 @@ Keep global **Umount modules = ON** in KernelSU Manager, and set **Umount module
 - **Blur look:** our library imitates the color settings that One UI sends with each blur, so small differences from Galaxy S phones remain. See section 5 there.
 - **SmartSuggestions cold-reboot crash:** Booting unrooted to stock while `SmartSuggestions` `7.3.30.7` is enabled triggers a `Resources$NotFoundException`; use KernelSU Manager's **Action** button before planned cold reboots.
 - **Cold reboot resets `MediaSearch`:** it does not exist in stock, so a cold reboot removes it and its data and it is installed fresh at the next rooted boot. Natural-language Gallery search then finds only photos taken after the reset; existing photos were not re-indexed during testing; runtime permissions are re-granted by `boot-completed.sh` (verified by running the script by hand; execution at boot not yet verified). See [`docs/known-issues.md`](docs/known-issues.md), section 8.
+- **Slow start or "Process system isn't responding" with Magic Mount:** use Hybrid Mount in OverlayFS mode. See [`docs/known-issues.md`](docs/known-issues.md), section 10.
+- **Finance lock:** a soft reboot can lock a phone that is still being paid off. See section 11 there.
 - **Bundled APK auto-install testing scope:** Auto-install of the bundled `PhotoEditor` (`assets/apks/PhotoEditor_3.9.09.16.apk` via `module/boot-completed.sh`) was only tested on a phone that already had it installed.
 - **OfflineLanguageModel is a separate APK:** it is not in the module zip and must be installed by hand once; whether Interpreter text translation works without it has not been tested. See [Release files](#release-files).
 
@@ -154,7 +156,7 @@ See [`docs/known-issues.md`](docs/known-issues.md) for technical details and [`d
 
 - **Use at your own risk.** Flashing root modules and system overlays carries a risk of bootloops, data loss, or soft-bricking; no warranty is provided.
 - **Not affiliated with Samsung.** Samsung and Galaxy are trademarks of Samsung Electronics Co., Ltd. All third-party trademarks, product names, and APKs belong to their respective owners.
-- **Do not redistribute the zip you build.** It contains Samsung APKs and libraries and is for your own device only.
+- **Do not redistribute the zip you build.** A zip built with the APKs contains Samsung apps and is for your own device only. Zips built with `--no-apks` contain no Samsung files.
 
 ## Credits
 
