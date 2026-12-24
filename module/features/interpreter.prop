@@ -1,6 +1,6 @@
 order=80
 title=Interpreter
-description=Text translation between two people. Live audio does not work on the A36.
+description=Text translation between two people. Live audio is being tested and needs Live blur on.
 risk=medium
 recommends=offline_llm
 umount=com.samsung.android.app.interpreter
