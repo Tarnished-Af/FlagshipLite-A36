@@ -52,6 +52,7 @@
 - **2.0.0-dev12:** good with a still wallpaper; with a moving live wallpaper the clock keeps its first colors.
 - **2.0.0-dev14:** Interpreter live audio works. The clock follows a moving live wallpaper, but its colors change in visible jumps. The big clock is still invisible while it stretches (still wallpaper): the log shows that One UI sends no clock shape for 0.5 to 0.9 seconds after waking.
 - **2.0.0-dev15:** the clock colors follow a live wallpaper about half a second behind, which the maintainer accepts.
+- **2.0.0-dev16:** Call Screening on a Wi-Fi call with `screening 1`: the greeting stays silent and stuck at its first words.
 - **2.0.0-dev:** flash over 1.11.2, and turning Animations, Live blur and Now Brief off, passed.
 
 ## Summary
