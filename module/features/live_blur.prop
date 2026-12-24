@@ -2,4 +2,4 @@ order=30
 title=Live blur
 description=Real-time blur in the shade, quick panel and lock screen.
 risk=high
-note=Uses our own code and works on A366EXXUCDZIF only. Call Screening and Interpreter live audio need it too. After turning it off, its display properties stay until the next cold reboot.
+note=Uses our own code and works on A366EXXUCDZIF only. Call Screening, Interpreter live audio and AI photo edits need it too. After turning it off, its display properties stay until the next cold reboot.

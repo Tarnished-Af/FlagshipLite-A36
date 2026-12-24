@@ -185,7 +185,6 @@ disable_smartsuggestions() {
 # --- Files the zip left out ------------------------------------------------
 # features/needs.tsv: path, feature, size, sha256, name, kind, source
 #   kind apk:      source is the download page
-#   kind firmware: from the donor firmware
 #   kind inside:   source is "<path of the APK>:<entry in it>"
 
 missing_files() {

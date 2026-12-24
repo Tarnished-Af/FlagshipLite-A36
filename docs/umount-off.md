@@ -13,4 +13,4 @@ Keep global **Umount modules = ON** (so banking/integrity-sensitive apps stay is
 | `com.samsung.android.app.interpreter` | Bixby Interpreter |
 | `com.samsung.android.smartsuggestions` | Smart Suggestions (Now Brief) |
 | `com.sec.android.mimage.photoretouching` | Photo Editor / Photo Assist |
-| `com.samsung.android.visual.cloudcore` | Visual Cloud Core (uses `libC2paDps.camera.samsung.so`) |
+| `com.samsung.android.visual.cloudcore` | Visual Cloud Core |

@@ -19,6 +19,9 @@ The file also carries LLVM's open-source compiler-rt builtins (Apache-2.0 with L
 the original. Checked against the A366EXXUCDZIF files: only x87 helpers, `__enable_execute_stack`
 and `__gcc_personality_v0` are left out, and none of the libraries that name the file import from it.
 
+The same file also fixes Interpreter live audio, Call Screening and the C2PA library choice of Visual Cloud Core;
+see [`docs/known-issues.md`](../../docs/known-issues.md), sections 1, 3 and 7.
+
 - `sh build.sh` builds the test module zip into `dist/`; `PREBUILT=1` also updates `../prebuilt/`, which the main module packs (update `manifest.json` with its size and sha256).
 - `sh build.sh test` checks the Java side in a desktop JVM.
 

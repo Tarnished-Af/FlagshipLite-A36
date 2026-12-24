@@ -1392,6 +1392,51 @@ static int setup_audio(JNIEnv *env) {
     return system && !(*env)->RegisterNatives(env, system, &method, 1);
 }
 
+/*
+ * Visual Cloud Core writes the "edited with AI" record (C2PA) into photos. It
+ * picks the code for the phone's C2PA library by the Galaxy AI version flag.
+ * The module raises that flag for other apps, but the A36 has the older library,
+ * so the app would call functions that are not there. Every app process gets
+ * its name here before any of its own code runs. In that one process we take
+ * the flag out again: stock has none, and the app then uses the older code.
+ */
+static void (*set_process_name)(JNIEnv *env, jobject clazz, jstring name);
+
+static int hide_ai_version(JNIEnv *env) {
+    jclass features = (*env)->FindClass(env, "com/samsung/android/feature/SemFloatingFeature");
+    jfieldID one = features ? (*env)->GetStaticFieldID(env, features, "sInstance", "Lcom/samsung/android/feature/SemFloatingFeature;") : NULL;
+    jfieldID list = one ? (*env)->GetFieldID(env, features, "mFeatureList", "Ljava/util/Hashtable;") : NULL;
+    jclass table = list ? (*env)->FindClass(env, "java/util/Hashtable") : NULL;
+    jmethodID take = table ? (*env)->GetMethodID(env, table, "remove", "(Ljava/lang/Object;)Ljava/lang/Object;") : NULL;
+    jobject instance = take ? (*env)->GetStaticObjectField(env, features, one) : NULL;
+    jobject values = instance ? (*env)->GetObjectField(env, instance, list) : NULL;
+    jstring key = values ? (*env)->NewStringUTF(env, "SEC_FLOATING_FEATURE_COMMON_CONFIG_AI_VERSION") : NULL;
+    if (key) (*env)->CallObjectMethod(env, values, take, key);
+    if (!(*env)->ExceptionCheck(env)) return key != NULL;
+    (*env)->ExceptionClear(env);
+    return 0;
+}
+
+static void name_process(JNIEnv *env, jclass clazz, jstring name) {
+    set_process_name(env, clazz, name);
+    if (!name || (*env)->ExceptionCheck(env)) return;
+    const char *text = (*env)->GetStringUTFChars(env, name, NULL);
+    if (!text) { (*env)->ExceptionClear(env); return; }
+    int ours = !strcmp(text, "com.samsung.android.visual.cloudcore");
+    (*env)->ReleaseStringUTFChars(env, name, text);
+    if (!ours) return;
+    if (hide_ai_version(env)) LOGI("Visual Cloud Core uses the phone's own C2PA library");
+    else LOGE("cannot hide the AI version from Visual Cloud Core; it may crash");
+}
+
+static int setup_process_name(JNIEnv *env) {
+    static const JNINativeMethod method = { "setArgV0Native", "(Ljava/lang/String;)V", (void *)name_process };
+    void *runtime = dlopen("libandroid_runtime.so", 2);
+    if (runtime) *(void **)&set_process_name = dlsym(runtime, "_Z27android_os_Process_setArgV0P7_JNIEnvP8_jobjectP8_jstring");
+    jclass process = set_process_name ? (*env)->FindClass(env, "android/os/Process") : NULL;
+    return process && !(*env)->RegisterNatives(env, process, &method, 1);
+}
+
 __attribute__((visibility("default"))) jint JNI_OnLoad(JavaVM *vm, void *reserved) {
     (void)reserved;
     JNIEnv *env = NULL;
@@ -1409,6 +1454,10 @@ __attribute__((visibility("default"))) jint JNI_OnLoad(JavaVM *vm, void *reserve
     if (!setup_phone_state(env)) {
         if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
         LOGE("no access to the phone state; Call Screening stays silent");
+    }
+    if (!setup_process_name(env)) {
+        if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+        LOGE("no access to process names; AI edits in Photo Editor may fail");
     }
     void *gui = dlopen("libgui.so", 2 /* RTLD_NOW */);
     if (gui) *(void **)&set_blur_regions = dlsym(gui, SET_BLUR_REGIONS);
