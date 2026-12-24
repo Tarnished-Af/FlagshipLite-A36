@@ -6,6 +6,9 @@ import android.graphics.Bitmap;
 public class WindowManagerGlobal {
     static final int LEFT = 0x26242c, OTHER = 0x207040, RIGHT = 0x922e2b;
     static volatile int shots, left = LEFT;
+    private static final WindowManagerGlobal instance = new WindowManagerGlobal();
+    final java.util.ArrayList<View> mViews = new java.util.ArrayList<>();
+    public static WindowManagerGlobal getInstance() { return instance; }
     public static IWindowManager getWindowManagerService() {
         return () -> {
             if (Thread.currentThread() == SurfaceControl.main) throw new IllegalStateException("the lock screen waits");

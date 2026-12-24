@@ -78,11 +78,19 @@ static int setting(const char *name, int fallback) {
     return __system_property_get(name, value) > 0 ? atoi(value) : fallback;
 }
 
+static const char *process_name(void) {
+    static char name[64];
+    if (!name[0]) {
+        int fd = open("/proc/self/cmdline", 02000000 /* O_CLOEXEC */);
+        if (fd >= 0) { read(fd, name, sizeof(name) - 1); close(fd); }
+    }
+    return name;
+}
+
 /* Logs each different look once per app: colors and gradient. */
 static void report(const struct blur_region *b, int index, int count) {
     static struct { float look[12]; } seen[48];
     static int n_seen;
-    static char app[64];
     float look[12];
     for (int i = 0; i < 6; i++) look[i] = b->curve[i];
     for (int i = 0; i < 3; i++) { look[6 + i] = b->bg[i]; look[9 + i] = b->gradient[i]; }
@@ -94,12 +102,8 @@ static void report(const struct blur_region *b, int index, int count) {
     if (n_seen == 48) return;
     for (int i = 0; i < 12; i++) seen[n_seen].look[i] = look[i];
     n_seen++;
-    if (!app[0]) {
-        int fd = open("/proc/self/cmdline", 02000000 /* O_CLOEXEC */);
-        if (fd >= 0) { read(fd, app, sizeof(app) - 1); close(fd); }
-    }
     LOGI("%s %d/%d radius=%u alpha=%.2f rect=%d,%d,%d,%d curve=%.0f,%.0f,%.0f,%.0f,%.2f,%.2f bg=%.2f,%.2f,%.2f gradient=%.2f,%.2f,%.2f",
-         app, index + 1, count, b->radius, (double)b->alpha, b->rect[0], b->rect[1], b->rect[2], b->rect[3],
+         process_name(), index + 1, count, b->radius, (double)b->alpha, b->rect[0], b->rect[1], b->rect[2], b->rect[3],
          (double)look[0], (double)look[1], (double)look[2], (double)look[3], (double)look[4], (double)look[5],
          (double)look[6], (double)look[7], (double)look[8], (double)look[9], (double)look[10], (double)look[11]);
 }
@@ -1059,6 +1063,199 @@ static int setup_shapes(JNIEnv *env) {
         (m_new_rect = (*env)->GetMethodID(env, c_rect, "<init>", "()V"));
 }
 
+/*
+ * Digits. While the screen turns on, One UI holds the clock's glass back for
+ * about half a second. With a clock color of 0 to 20 % the digits are then
+ * nearly or fully transparent, so the clock is gone until the glass comes.
+ * While there is no glass, a color filter puts color under such digits. It
+ * lies on the paint of the text, which One UI does not touch when it changes
+ * the color, and it leaves opaque digits, as in Always On Display, alone.
+ */
+#define MAX_DIGITS 24
+#define WAITING 50           /* percent; what One UI's own fade to glass starts from */
+#define FAINT 64             /* digits on glass with less alpha than this need it */
+
+static struct digit { jweak view; jobject filter; uint32_t color; } digits[MAX_DIGITS];
+static int digit_count, logged_digits;
+static int digits_state;     /* 0: not set up, 1: ready, -1: not available or not needed in this app */
+static int looking;          /* the thread is running */
+static jlong glass;          /* the window with the clock's glass, 0: none */
+static long digits_lock[8];  /* zero is an unlocked pthread mutex; guards all of the above */
+static jclass c_group, c_text, c_filter;
+static jobject windows_global, dst_over;
+static jfieldID f_views;
+static jmethodID m_to_array, m_children, m_child, m_get_paint, m_attached, m_redraw, m_get_color, m_set_filter, m_new_filter;
+
+static int setup_digits(JNIEnv *env) {
+    jclass global = (*env)->FindClass(env, "android/view/WindowManagerGlobal"), view = global ? (*env)->FindClass(env, "android/view/View") : NULL;
+    jclass list = view ? (*env)->FindClass(env, "java/util/ArrayList") : NULL, paint = list ? (*env)->FindClass(env, "android/graphics/Paint") : NULL;
+    jclass mode = paint ? (*env)->FindClass(env, "android/graphics/BlendMode") : NULL;
+    jmethodID instance = mode ? (*env)->GetStaticMethodID(env, global, "getInstance", "()Landroid/view/WindowManagerGlobal;") : NULL;
+    jfieldID over = instance ? (*env)->GetStaticFieldID(env, mode, "DST_OVER", "Landroid/graphics/BlendMode;") : NULL;
+    jobject windows = over ? (*env)->CallStaticObjectMethod(env, global, instance) : NULL;
+    return windows && !(*env)->ExceptionCheck(env) &&
+        (windows_global = (*env)->NewGlobalRef(env, windows)) &&
+        (dst_over = (*env)->NewGlobalRef(env, (*env)->GetStaticObjectField(env, mode, over))) &&
+        (c_group = keep_class(env, "android/view/ViewGroup")) &&
+        (c_text = keep_class(env, "android/widget/TextView")) &&
+        (c_filter = keep_class(env, "android/graphics/BlendModeColorFilter")) &&
+        (f_views = (*env)->GetFieldID(env, global, "mViews", "Ljava/util/ArrayList;")) &&
+        (m_to_array = (*env)->GetMethodID(env, list, "toArray", "()[Ljava/lang/Object;")) &&
+        (m_children = (*env)->GetMethodID(env, c_group, "getChildCount", "()I")) &&
+        (m_child = (*env)->GetMethodID(env, c_group, "getChildAt", "(I)Landroid/view/View;")) &&
+        (m_get_paint = (*env)->GetMethodID(env, c_text, "getPaint", "()Landroid/text/TextPaint;")) &&
+        (m_attached = (*env)->GetMethodID(env, view, "isAttachedToWindow", "()Z")) &&
+        (m_redraw = (*env)->GetMethodID(env, view, "postInvalidate", "()V")) &&
+        (m_get_color = (*env)->GetMethodID(env, paint, "getColor", "()I")) &&
+        (m_set_filter = (*env)->GetMethodID(env, paint, "setColorFilter", "(Landroid/graphics/ColorFilter;)Landroid/graphics/ColorFilter;")) &&
+        (m_new_filter = (*env)->GetMethodID(env, c_filter, "<init>", "(ILandroid/graphics/BlendMode;)V"));
+}
+
+/* Views change on the main thread meanwhile, so a child can be missing. */
+static void find_digits(JNIEnv *env, jobject view, int depth, struct digit *found, int *count) {
+    if (!view || depth > 60 || *count == MAX_DIGITS || (*env)->PushLocalFrame(env, 8)) return;
+    if ((*env)->IsInstanceOf(env, view, c_group)) {
+        int n = (*env)->CallIntMethod(env, view, m_children);
+        for (int i = 0; i < n && !(*env)->ExceptionCheck(env); i++) {
+            jobject child = (*env)->CallObjectMethod(env, view, m_child, i);
+            if ((*env)->ExceptionCheck(env)) break;
+            find_digits(env, child, depth + 1, found, count);
+            if (child) (*env)->DeleteLocalRef(env, child);
+        }
+    } else if ((*env)->IsInstanceOf(env, view, c_text) &&
+               (*env)->GetMethodID(env, (*env)->GetObjectClass(env, view), "getPathForBlur", "()Landroid/graphics/Path;")) {
+        found[*count] = (struct digit){ .view = (*env)->NewWeakGlobalRef(env, view) };
+        if (found[*count].view) ++*count;
+    }
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    (*env)->PopLocalFrame(env, NULL);
+}
+
+static void drop_digits(JNIEnv *env, struct digit *d, int count) {
+    for (int i = 0; i < count; i++) {
+        (*env)->DeleteWeakGlobalRef(env, d[i].view);
+        if (d[i].filter) (*env)->DeleteGlobalRef(env, d[i].filter);
+    }
+}
+
+/* Whether these are still the digits on screen. Called with digits_lock. */
+static int digits_attached(JNIEnv *env) {
+    int attached = digit_count > 0;
+    for (int i = 0; i < digit_count && attached; i++) {
+        jobject view = (*env)->NewLocalRef(env, digits[i].view);
+        attached = view && (*env)->CallBooleanMethod(env, view, m_attached) && !(*env)->ExceptionCheck(env);
+        if (view) (*env)->DeleteLocalRef(env, view);
+    }
+    return attached;
+}
+
+/* The filter is only a field in Java until the main thread draws with it, so this is safe on any thread. Called with digits_lock. */
+static void filter_digits(JNIEnv *env, int on) {
+    for (int i = 0; i < digit_count; i++) {
+        struct digit *d = &digits[i];
+        if (!d->filter || (*env)->PushLocalFrame(env, 8)) continue;
+        jobject view = (*env)->NewLocalRef(env, d->view), paint = view ? (*env)->CallObjectMethod(env, view, m_get_paint) : NULL;
+        if (paint && !(*env)->ExceptionCheck(env)) {
+            (*env)->CallObjectMethod(env, paint, m_set_filter, on ? d->filter : NULL);
+            if (!(*env)->ExceptionCheck(env)) (*env)->CallVoidMethod(env, view, m_redraw);
+        }
+        if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+        (*env)->PopLocalFrame(env, NULL);
+    }
+}
+
+/* Makes the filter for each digit that needs one, from the color it has on glass. Called with digits_lock. */
+static int prepare_digits(JNIEnv *env) {
+    int percent = setting("debug.a36blur.waiting", WAITING), faint = 0;
+    if (percent > 100) percent = 100;
+    for (int i = 0; i < digit_count; i++) {
+        struct digit *d = &digits[i];
+        if ((*env)->PushLocalFrame(env, 8)) break;
+        jobject view = (*env)->NewLocalRef(env, d->view), paint = view ? (*env)->CallObjectMethod(env, view, m_get_paint) : NULL;
+        uint32_t color = paint && !(*env)->ExceptionCheck(env) ? (uint32_t)(*env)->CallIntMethod(env, paint, m_get_color) : 0xff000000u;
+        uint32_t wanted = percent > 0 && color >> 24 < FAINT ? (uint32_t)(percent * 255 / 100) << 24 | (color & 0xffffff) : 0;
+        if (wanted != d->color && !(*env)->ExceptionCheck(env)) {
+            jobject filter = wanted ? (*env)->NewObject(env, c_filter, m_new_filter, (jint)wanted, dst_over) : NULL;
+            if ((*env)->ExceptionCheck(env)) filter = NULL;
+            if (d->filter) (*env)->DeleteGlobalRef(env, d->filter);
+            d->filter = filter ? (*env)->NewGlobalRef(env, filter) : NULL;
+            d->color = d->filter ? wanted : 0;
+        }
+        faint += d->filter != NULL;
+        if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+        (*env)->PopLocalFrame(env, NULL);
+    }
+    return faint;
+}
+
+/* Looks at the digits once the glass is complete, without holding up the lock screen. */
+static void *digits_thread(void *unused) {
+    (void)unused;
+    JNIEnv *env = NULL;
+    int attached = !(*java)->AttachCurrentThread(java, (void *)&env, NULL);
+    nanosleep(&(struct time){ 0, 600000000 }, NULL);
+    if (attached && !(*env)->PushLocalFrame(env, 32)) {
+        struct digit found[MAX_DIGITS];
+        int count = 0;
+        pthread_mutex_lock(digits_lock);
+        if (!digits_state) {
+            digits_state = setup_digits(env) ? 1 : -1;
+            if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+            if (digits_state < 0) LOGE("no access to the clock's digits; they may be gone until the blur is there");
+        }
+        int look = digits_state > 0 && glass && !digits_attached(env);
+        pthread_mutex_unlock(digits_lock);
+        if (look) {
+            jobject views = (*env)->GetObjectField(env, windows_global, f_views);
+            jobjectArray roots = views ? (*env)->CallObjectMethod(env, views, m_to_array) : NULL;
+            jsize n = roots && !(*env)->ExceptionCheck(env) ? (*env)->GetArrayLength(env, roots) : 0;
+            for (jsize i = 0; i < n; i++) {
+                jobject root = (*env)->GetObjectArrayElement(env, roots, i);
+                find_digits(env, root, 0, found, &count);
+                if (root) (*env)->DeleteLocalRef(env, root);
+            }
+        }
+        if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+        pthread_mutex_lock(digits_lock);
+        if (look) {
+            drop_digits(env, digits, digit_count);
+            memcpy(digits, found, (size_t)count * sizeof(*found));
+            digit_count = count;
+        }
+        /* Without glass the digits have other colors; there is another chance next time. */
+        if (digits_state > 0 && glass) {
+            int faint = prepare_digits(env);
+            if (logged_digits != faint + 1) LOGI("clock: %d digits, %d stay visible without blur", digit_count, faint);
+            logged_digits = faint + 1;
+        }
+        pthread_mutex_unlock(digits_lock);
+        (*env)->PopLocalFrame(env, NULL);
+    }
+    pthread_mutex_lock(digits_lock);
+    looking = 0;
+    pthread_mutex_unlock(digits_lock);
+    if (attached) (*java)->DetachCurrentThread(java);
+    return NULL;
+}
+
+/* Called for each window that sends regions, with whether the clock is among them. */
+static void follow_glass(JNIEnv *env, jlong sc, int clock) {
+    if (digits_state < 0 || (!clock && !glass)) return;
+    pthread_mutex_lock(digits_lock);
+    if (!digits_state && !looking && strcmp(process_name(), "com.android.systemui")) digits_state = -1;
+    if (digits_state >= 0 && clock && glass != sc) {
+        if (!glass) filter_digits(env, 0);
+        glass = sc;
+        long thread = 0;
+        looking = looking || (!(*env)->GetJavaVM(env, &java) && !pthread_create(&thread, NULL, digits_thread, NULL));
+        if (thread) pthread_detach(thread);
+    } else if (!clock && glass == sc) {
+        glass = 0;
+        filter_digits(env, 1);
+    }
+    pthread_mutex_unlock(digits_lock);
+}
+
 static void set_regions(JNIEnv *env, jclass clazz, jlong tx, jlong sc, jobjectArray regions) {
     if (!tx || !sc) return;
     int trace = setting("debug.a36blur.trace", 0);
@@ -1109,7 +1306,7 @@ static void set_regions(JNIEnv *env, jclass clazz, jlong tx, jlong sc, jobjectAr
                 /* No blur looks better than a blurred rectangle. */
                 if (!boxes) { free(shape); shape = NULL; }
                 if (boxes || measured) keep = path;
-                glow.alpha = b->alpha;
+                glow.alpha = clamp(b->alpha, 0.0f, 1.0f);
             }
         }
         keep = (*env)->PopLocalFrame(env, keep);
@@ -1134,6 +1331,8 @@ static void set_regions(JNIEnv *env, jclass clazz, jlong tx, jlong sc, jobjectAr
     int plain = setting("debug.a36blur.plain", 0);
     for (int i = 0; i < used; i++) {
         if (i < whole) report(&r[i], i, whole);
+        /* The app drawer asks for 3, which would make its tint opaque. */
+        r[i].alpha = clamp(r[i].alpha, 0.0f, 1.0f);
         if (scale >= 0 && scale <= 400) r[i].radius = r[i].radius * (uint32_t)scale / 100;
         if (max > 0 && r[i].radius > (uint32_t)max) r[i].radius = (uint32_t)max;
         if (plain) {
@@ -1149,6 +1348,7 @@ static void set_regions(JNIEnv *env, jclass clazz, jlong tx, jlong sc, jobjectAr
              glow.bounds.right + glow.dx, glow.bounds.bottom + glow.dy,
              (ended.seconds - began.seconds) * 1000000 + (ended.nanoseconds - began.nanoseconds) / 1000);
     }
+    follow_glass(env, sc, glow.path != NULL);
     if (glow.path) (*env)->DeleteLocalRef(env, glow.path);
     free(r);
 }

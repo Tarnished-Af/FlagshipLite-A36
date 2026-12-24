@@ -119,6 +119,10 @@ class TintTest {
         near(tints(300).get(0).alpha, 0.6f * (1 - 165f / 245), "home edit card alpha");
         check(tints(300).get(0).color[0] < 0.15f, "home edit card is not foggy");
 
+        /* The app drawer without Good Lock asks for more than everything. */
+        draw(300, new Region(250, 3, 0, 0, 1080, 2340, 15, 34, 255, 175, 10));
+        near(tints(300).get(0).alpha, 0.4125f, "app drawer tint lets the blur through");
+
         SemBlurRegionData[] many = new SemBlurRegionData[60];
         for (int i = 0; i < 60; i++) many[i] = card(1, i);
         draw(300, many);

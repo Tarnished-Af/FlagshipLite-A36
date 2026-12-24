@@ -11,6 +11,9 @@ __attribute__((visibility("default"))) int Java_android_view_SurfaceControl_blur
 __attribute__((visibility("default"))) int Java_android_view_SurfaceControl_lastRadius(void*e,void*c,int64_t sc){for(int i=0;i<n_seen;i++)if((int64_t)seen[i].sc==sc)return seen[i].last;return 0;}
 static int n; void*g(void*tx,void*const*sc,char**v)__asm__("_ZN7android21SurfaceComposerClient11Transaction14setBlurRegionsERKNS_2spINS_14SurfaceControlEEERKNSt3__16vectorINS_10BlurRegionENS7_9allocatorIS9_EEEE");
 void*g(void*tx,void*const*sc,char**v){note(*sc,(v[1]-v[0])/0x90,v[0]);if(n++>3)return tx;long k=(v[1]-v[0])/0x90;printf("tx=%p sc=%p count=%ld cap_ok=%d\n",tx,*sc,k,v[1]==v[2]);for(long i=0;i<k&&i<2;i++){char*b=v[0]+i*0x90;printf(" r=%u",*(uint32_t*)b);for(int o=4;o<0x28;o+=4)printf(" %g",*(float*)(b+o));printf(" |");for(int o=0x28;o<0x48;o+=4)printf(" %d",*(int*)(b+o));printf(" |");for(int o=0x48;o<0x78;o+=4)printf(" %g",*(float*)(b+o));printf(" | %p %p\n",*(void**)(b+0x78),*(void**)(b+0x80));}fflush(stdout);return tx;}
+#include <unistd.h>
+int memfd_create(const char*,unsigned);
+int open(const char*p,int f,...){static const char me[]="com.android.systemui";if(strcmp(p,"/proc/self/cmdline"))abort();int fd=memfd_create("name",0);if(write(fd,me,sizeof me)!=sizeof me)abort();lseek(fd,0,0);return fd;}
 void*dlopen(const char*p,int f){return(void*)1;}
 #include <jni.h>
 static void*field(JNIEnv*e,jobject o){jclass c=(*e)->GetObjectClass(e,o);return (*e)->GetDirectBufferAddress(e,(*e)->GetObjectField(e,o,(*e)->GetFieldID(e,c,"pixels","Ljava/nio/ByteBuffer;")));}
