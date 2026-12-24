@@ -94,6 +94,8 @@ public class AudioSystem {
         check("g_interpreter=2;x=\u00fc", "g_interpreter=2;x=\u00fc", 1);
         check(null, "", 100);
         answer(0);
+        if (setPhoneState(4, 1000) != 0 || lastState() != 2) throw new AssertionError("screening is not on by default");
+        setPhoneState(0, 1000);
         for (int on = 0; on < 2; on++) {
             screening(on);
             for (int state = 0; state < 7; state++)
