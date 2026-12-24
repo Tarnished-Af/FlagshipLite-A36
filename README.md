@@ -53,7 +53,8 @@ Call Screening, Interpreter live audio and AI photo edits need **Live blur on**,
 | | Tested with |
 | --- | --- |
 | **Phone** | Galaxy A36 5G (`SM-A366E`), firmware `A366EXXUCDZIF` |
-| **Root** | [DFRoot](https://github.com/diabl0w/DFRoot) v4.7 and its KernelSU (v2.2) |
+| **Root** | [DFRoot by diabl0w](https://github.com/diabl0w/DFRoot) v4.7 |
+| **KernelSU** | [KernelSU by diabl0w](https://github.com/diabl0w/KernelSU/releases) v2.2 (32687), the Samsung version |
 | **Mount module** | [Hybrid Mount](https://github.com/Hybrid-Mount/meta-hybrid_mount) 6.3.0 in OverlayFS mode |
 | **Free storage** | About 3 GB, or 10 GB with the offline language model (estimate) |
 
@@ -64,8 +65,8 @@ DFRoot is temporary root. The bootloader stays locked, and a normal restart brin
 > A first install on a freshly reset phone has not been tested. Back up your data first.
 
 1. **Get the files.** Download the module zip from [Releases](https://github.com/Tarnished-Af/FlagshipLite-A36/releases) and the [Samsung apps](#samsung-apps) from APKMirror. Put the apps in the phone's **Download** folder. Any file name is fine.
-2. **Root.** In DFRoot, turn **Automatic soft reboot** and **Start on Boot** off, then tap **Run**.
-3. **Mount module.** In KernelSU Manager, install Hybrid Mount and choose **OverlayFS**.
+2. **Root.** Install [DFRoot](https://github.com/diabl0w/DFRoot) and KernelSU Manager from [diabl0w's KernelSU releases](https://github.com/diabl0w/KernelSU/releases). In DFRoot, turn **Automatic soft reboot** and **Start on Boot** off, then tap **Run**.
+3. **Mount module.** In KernelSU Manager, install [Hybrid Mount](https://github.com/Hybrid-Mount/meta-hybrid_mount) and choose **OverlayFS**.
 4. **Flash.** In KernelSU Manager, open **Modules > Install from storage** and pick the FlagshipLite zip. It takes the apps from Download.
 5. **Soft reboot** from KernelSU Manager. Do not touch the screen until "Phone is starting" is gone.
 6. **Umount setting.** In KernelSU Manager, keep the global **Umount modules** on. Under **Superuser**, turn it off for [these 8 apps](#umount-list).
