@@ -166,10 +166,10 @@ Keep global **Umount modules = ON** in KernelSU Manager, and set **Umount module
 ## Known Issues
 
 - **Donor firmware dependency:** 7 files come from the Galaxy S25 Ultra (`SM-S938B`, `S938BXXUCDZIF`) donor firmware, hash-verified (`libC2paDps.camera.samsung.so` and 6 XML configs). Live blur needs none of them: it uses our own code in [`native/a36blur`](native/a36blur/README.md) and works on `A366EXXUCDZIF` only.
-- **Lockscreen clock water-drop blur:** Enabling the water-drop glass blur toggle blurs the full lockscreen wallpaper instead of clipping to clock glyphs; keep the water-drop toggle OFF (general system blur works normally).
-- **Call Screening kept OFF:** Live Call Screening TTS produces silence on the remote call leg due to Qualcomm audio HAL mode handling (Direct Voicemail and Text Call work normally).
-- **Interpreter live audio translation:** does not work (text translation works); not yet investigated.
-- **Uneven blur strength:** Background blur strength is uneven across surfaces: lockscreen keypad too strong, home-screen edit too strong, notification shade too weak.
+- **Lockscreen clock water-drop blur:** works with Live blur on. The big clock is invisible for a moment while it stretches after waking. See [`docs/known-issues.md`](docs/known-issues.md), section 2.
+- **Call Screening needs Live blur on:** the fix that lets the caller hear the greeting is part of our Live blur library. It works on mobile and Wi-Fi calls. See [`docs/known-issues.md`](docs/known-issues.md), section 3.
+- **Interpreter live audio needs Live blur on:** its microphone fix is in the same library. See section 7 there.
+- **Blur look:** our library imitates the color settings that One UI sends with each blur, so small differences from Galaxy S phones remain. See section 5 there.
 - **SmartSuggestions cold-reboot crash:** Booting unrooted to stock while `SmartSuggestions` `7.3.30.7` is enabled triggers a `Resources$NotFoundException`; use KernelSU Manager's **Action** button before planned cold reboots.
 - **Cold reboot resets `MediaSearch`:** it does not exist in stock, so a cold reboot removes it and its data and it is installed fresh at the next rooted boot. Natural-language Gallery search then finds only photos taken after the reset; existing photos were not re-indexed during testing; runtime permissions are re-granted by `boot-completed.sh` (verified by running the script by hand; execution at boot not yet verified). See [`docs/known-issues.md`](docs/known-issues.md), section 8.
 - **Bundled APK auto-install testing scope:** Auto-install of the bundled `PhotoEditor` (`assets/apks/PhotoEditor_3.9.09.16.apk` via `module/boot-completed.sh`) was only tested on a phone that already had it installed.

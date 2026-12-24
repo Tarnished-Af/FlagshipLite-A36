@@ -1284,8 +1284,7 @@ static jint set_audio_parameters(JNIEnv *env, jclass clazz, jstring value) {
 
 /*
  * Call Screening uses mode 4 (CALL_SCREEN). The phone's audio HAL connects the
- * call's sound only in mode 2 (IN_CALL), so the caller hears nothing. With the
- * setting on, only the audio server sees mode 2; apps still see mode 4. That
+ * call's sound only in mode 2 (IN_CALL), so the caller hears nothing. So only the audio server sees mode 2; apps still see mode 4. That
  * also connects the microphone, so it is muted until the mode changes: One UI
  * is not told, and what it asks for meanwhile is done afterwards.
  *
@@ -1328,7 +1327,7 @@ static void stop_screening(void) {
 
 static jint set_audio_phone_state(JNIEnv *env, jclass clazz, jint state, jint uid) {
     (void)env, (void)clazz;
-    int screening = state == 4 ? setting("debug.a36blur.screening", 0) : 0, used = state, muted = 0;
+    int screening = state == 4 ? setting("debug.a36blur.screening", 1) : 0, used = state, muted = 0;
     if (screening > 0 && (!wifi_call || setting("debug.a36blur.screening_wifi", 1))) {
         /* Better a silent greeting than a caller who listens to the room. */
         muted = screening != 2 ? start_screening() : 0;

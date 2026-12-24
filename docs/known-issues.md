@@ -10,16 +10,18 @@
 - **Technical context:**
   - `SEC_FLOATING_FEATURE_GRAPHICS_SUPPORT_3D_SURFACE_TRANSITION_FLAG=TRUE` enables `ClockBlurManager` in Always On Display / Lockscreen (`SemBlurInfo.Builder.setBackgroundClipPath(Path)`).
   - Live `SurfaceFlinger` inspection shows `BlurRegion #3` with `rect=[0, 0, 1080, 2340]` and `pathData=6028` under `RE GLES (Ganesh)` / `KawaseDualFilterV2`.
-  - Cause: the stock `surfaceflinger` draws each blur as a rounded rectangle and has no code that uses the path. Our blur code skips shaped regions, so the clock gets no blur instead of blurring the whole wallpaper (not yet confirmed on the phone).
-- **Workaround:** Keep the water-drop clock blur toggle OFF in Lockscreen customization (general system blur on lockscreen widgets, shortcuts, shade, and quick panel works normally).
+  - Cause: the stock `surfaceflinger` draws each blur as a rounded rectangle and has no code that uses the path. Our library draws the shape itself.
+- **Status:** Fixed by our Live blur library; the glass clock looks right on the phone since 2.0.0-dev12 (details in section 5). Still open: while the big clock stretches after waking it is invisible, because One UI sends no clock shape for 0.5 to 0.9 seconds.
 
-## 3. Call Screening Kept Off
-- **Symptom:** Live Call Screening TTS produces silence on the remote call leg.
+## 3. Silent Call Screening
+- **Symptom:** without our fix, the caller hears nothing of the Call Screening greeting.
 - **Technical context:**
   - `incallui` transitions Call Screening to `AUDIO_PROCESSING` (`AudioMode::CALL_SCREEN == 4`).
   - Disassembly of the Qualcomm vendor audio HAL (`/vendor/lib64/libaudiocorehal.qti.so`, `Telephony::switchAudioMode`) shows it only opens `PAL_STREAM_VOICE_CALL` for `mode == 2` (`IN_CALL`), leaving `mode == 4` without an active voice call stream.
   - **Direct Voicemail** and **Text Call** (once a call is answered) both use `mode == 2` and work normally.
-- **Status:** Still off. 2.0.0-dev16 has a test switch in our library (Live blur feature): after `setprop debug.a36blur.screening 1` the audio server gets mode 2 during screening, while apps still see mode 4. First phone test, on a Wi-Fi call: the audio HAL now opens the voice call, but the greeting is sent to the modem's call path, which a Wi-Fi call does not use, and every write fails with -131. On a call over the mobile network the greeting works, but the caller also heard the phone's microphone. Since 2.0.0-dev17 the microphone is muted until the call is answered (the phone's log shows it muted); if muting fails, the call's sound is not connected. Wi-Fi calls use mode 3 and Text Call puts its voice into them with `l_screen_call=on`. Since 2.0.0-dev18 Call Screening does the same on Wi-Fi calls (not yet tested on the phone; `debug.a36blur.screening_wifi 0` turns only that off). `logcat -s a36blur` shows every mode change.
+- **Fix:** our library (`libcompiler_rt.so`, part of the Live blur feature) changes what the audio server gets during screening, while apps still see mode 4. On calls over the mobile network it gets mode 2. On Wi-Fi calls, whose sound does not pass the modem, it gets mode 3 and `l_screen_call=on`, as Text Call does. The microphone is muted until the call is answered; if muting fails, the call's sound is not connected.
+- **Status:** Works on the phone with 2.0.0-dev18 on mobile and Wi-Fi calls: the caller hears the greeting but not the room, and both sides hear each other after answering. On by default since 2.0.0-dev19. `setprop debug.a36blur.screening 0` turns it off until the next cold reboot, `debug.a36blur.screening_wifi 0` only for Wi-Fi calls. With Live blur off there is no fix. `logcat -d -s a36blur` shows every mode change.
+- **Seen a few times:** soon after a soft reboot the ringing screen offered only Text Call. Later 8 of 8 calls offered Call Screening. The cause is not known.
 
 ## 4. SmartSuggestions Cold-Boot Crash (`Resources$NotFoundException`)
 - **Symptom:** Because `com.samsung.android.smartsuggestions` (`7.3.30.7`) must be overlaid in `/system/priv-app/` (cannot install to `/data/app/`), booting unrooted back to stock (`7.3.21.9`) while enabled causes a `Resources$NotFoundException` (`#0x7f180050`).
