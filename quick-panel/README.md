@@ -5,7 +5,7 @@ A small, separate KernelSU module that removes wasted work from System UI, so th
 > [!WARNING]
 > - **Only for `SM-A366E` with firmware `A366EXXUCDZIF`.** The installer stops on any other firmware.
 > - **Do not use it on a phone that is still being paid off.** A slow or failed soft reboot can trigger the finance lock. See [known issues, section 11](../docs/known-issues.md).
-> - **Tested on one phone.** Its effect on battery life has not been measured.
+> - **Tested on one phone, together with FlagshipLite.** Its effect on battery life has not been measured.
 
 ## What it does
 
