@@ -73,9 +73,15 @@ DFRoot is temporary root. The bootloader stays locked, and a normal restart brin
 
 1. **Get the files.** Download the module zip from [Releases](https://github.com/Tarnished-Af/FlagshipLite-A36/releases) and the [Samsung apps](#samsung-apps) from APKMirror. Put the apps in the phone's **Download** folder. Any file name is fine.
 2. **Root.** Install [DFRoot](https://github.com/diabl0w/DFRoot) and KernelSU Manager from [diabl0w's KernelSU releases](https://github.com/diabl0w/KernelSU/releases). In DFRoot, turn **Automatic soft reboot** and **Start on Boot** off, then tap **Run**.
-3. **Mount module.** In KernelSU Manager, install [Hybrid Mount](https://github.com/Hybrid-Mount/meta-hybrid_mount) and choose **OverlayFS**.
-4. **Flash.** In KernelSU Manager, open **Modules > Install from storage** and pick the FlagshipLite zip. It takes the apps from Download.
-5. **Soft reboot** from KernelSU Manager. Do not touch the screen until "Phone is starting" is gone.
+3. **Mount module.** In KernelSU Manager, install [Hybrid Mount](https://github.com/Hybrid-Mount/meta-hybrid_mount) and choose **OverlayFS**. Once FlagshipLite is installed and you have soft rebooted, its card should show **Magic Mount: 0**.
+
+   <img src="docs/images/step-hybrid-mount.webp" alt="Hybrid Mount card showing OverlayFS 2 and Magic Mount 0" width="420">
+4. **Flash.** In KernelSU Manager, open **Module**, tap the blue **+** button and pick the FlagshipLite zip. It takes the apps from Download.
+
+   <img src="docs/images/step-flash.webp" alt="The blue plus button on the KernelSU Module tab" width="420">
+5. **Soft reboot.** In KernelSU Manager, tap the power button on the **Home** tab and choose **Soft restart**, not Reboot. Do not touch the screen until "Phone is starting" is gone.
+
+   <img src="docs/images/step-soft-restart.webp" alt="KernelSU power menu with Soft restart outlined" width="300">
 6. **Umount setting.** In KernelSU Manager, under **Superuser**, turn **Umount modules** off for [these 8 apps](#umount-list), or turn it off for all apps at once as described there.
 7. **Check.** Open the module's screen. It shows every switch, and a **Download** button for any app that is still missing.
 
@@ -127,10 +133,15 @@ Or turn off **Umount modules by default** in KernelSU's settings, which covers a
 
 | | What happens | When |
 | --- | --- | --- |
-| **Soft reboot** (KernelSU Manager) | Root and the module stay active | After flashing or changing a switch |
+| **Soft reboot** (**Soft restart** in KernelSU Manager) | Root and the module stay active | After flashing or changing a switch |
 | **Normal restart** | Root is gone and the stock system comes back | Tap the module's **Action** button first |
 
 - **Before a normal restart:** tap **Action** in KernelSU Manager and press **Volume Down**. It turns off Smart Suggestions, whose stock version can crash otherwise, and then restarts the phone.
+
+  <img src="docs/images/action-button.webp" alt="The Action button, a play icon, on the FlagshipLite card" width="420">
+
+  <img src="docs/images/action-screen.webp" alt="Action screen asking for Volume Down to reboot" width="420">
+
 - **After a normal restart:** run DFRoot, then soft reboot from KernelSU Manager. The module turns Smart Suggestions back on.
 - Leave a few minutes between soft reboots.
 
