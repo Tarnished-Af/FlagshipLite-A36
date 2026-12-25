@@ -1,11 +1,30 @@
-# Smoother Quick Panel for the A36
+# A36 Optimiser
 
-A small, separate KernelSU module that removes wasted work from System UI, so the quick panel stutters less when it opens. It does not change animations or their speed, and it does not need FlagshipLite.
+A small, separate KernelSU module that makes the A36 do less wasted work. It does not change animations or their speed, and it does not need FlagshipLite.
+
+- **Smoother quick panel:** it stutters less when it opens.
+- **One-tap optimiser:** compiles your apps ahead of time and turns off extras you probably never use.
 
 > [!WARNING]
 > **Only for `SM-A366E` with firmware `A366EXXUCDZIF`.** The installer stops on any other firmware.
 
-## What it does
+## One-tap optimiser
+
+Open the module's screen in KernelSU Manager.
+
+| | What it does |
+| --- | --- |
+| **Optimise** | Asks Android to compile the most used code of your apps, so they can open faster, and turns off the extras below. About 10 minutes; you can leave the screen. |
+| **Extras** | 9 apps for ads, app suggestions and usage reports, each with its own switch. |
+| **Wi-Fi** | Stops scanning for networks while Wi-Fi is off. |
+| **Background activity** | You choose which of your apps may not run in the background. They still open normally, but may not notify you. |
+| **Undo all changes** | Puts back what was changed on this screen. Removing the module does the same. |
+
+Nothing is uninstalled and no app data is deleted. Knox, Samsung's finance apps and the FlagshipLite apps are never turned off or stopped in the background.
+
+Android compiles only code it has seen you use, so run it after a few days with new apps. In one test with 80 apps, seven timed apps opened about 15% faster in total; some did not change.
+
+## Smoother quick panel
 
 Measured on an A36 with FlagshipLite, three runs of eight openings each, after a soft reboot:
 
@@ -30,7 +49,7 @@ You need root with [DFRoot](https://github.com/diabl0w/DFRoot), KernelSU and [Hy
 
 After a normal restart the phone runs stock System UI. Run DFRoot, then soft reboot, to get the module back.
 
-To flash a newer version, turn the module off and soft reboot first.
+An update takes over the compiled System UI if its changes are the same. If the installer asks for it, turn the module off and soft reboot first.
 
 ## When it switches itself off
 
@@ -50,8 +69,9 @@ The copy no longer matches Samsung's signature. The tested firmware accepts that
 ## Build
 
 ```sh
-./quick-panel/build.sh --out DIR      # needs zip
-sh quick-panel/tests/switch_off.sh    # tests the start scripts on a computer
+./optimiser/build.sh --out DIR      # needs zip
+sh optimiser/tests/switch_off.sh    # tests the start scripts on a computer
+sh optimiser/tests/optimiser.sh     # tests the optimiser on a computer
 ```
 
 `prebuilt/tool.dex` is compiled from [`src/Tool.java`](src/Tool.java); set `R8_JAR` to build it again. [`src/make_patch.py`](src/make_patch.py) writes `patch.txt` from your own copy of System UI's code.

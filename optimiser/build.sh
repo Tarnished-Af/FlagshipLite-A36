@@ -1,5 +1,5 @@
 #!/bin/sh
-# Packs the Smoother Quick Panel module. It contains no Samsung files.
+# Packs the A36 Optimiser module. It contains no Samsung files.
 # Usage: ./build.sh --out DIR
 # Set R8_JAR to R8's jar file to compile src/Tool.java again (needs a JDK);
 # otherwise prebuilt/tool.dex is packed.
@@ -12,7 +12,7 @@ WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
 mkdir "$WORK/zip"
-cp "$HERE"/module/* "$WORK/zip/"
+cp -R "$HERE"/module/. "$WORK/zip/"
 if [ -n "${R8_JAR:-}" ]; then
   mkdir "$WORK/classes" "$WORK/dex"
   javac --release 11 -d "$WORK/classes" "$HERE/src/Tool.java"
@@ -21,9 +21,9 @@ if [ -n "${R8_JAR:-}" ]; then
 fi
 cp "$HERE/prebuilt/tool.dex" "$WORK/zip/"
 
-ZIP=A36-Smoother-Quick-Panel-$(sed -n 's/^version=//p' "$HERE/module/module.prop").zip
+ZIP=A36-Optimiser-$(sed -n 's/^version=//p' "$HERE/module/module.prop").zip
 # Fixed dates and order, so the same sources give the same zip.
-find "$WORK/zip" -type f -exec touch -d '2026-01-01 00:00:00 UTC' {} +
+find "$WORK/zip" -exec touch -d '2026-01-01 00:00:00 UTC' {} +
 rm -f "$OUT/$ZIP"
-(cd "$WORK/zip" && LC_ALL=C TZ=UTC && export LC_ALL TZ && zip -q -X "$OUT/$ZIP" *)
+(cd "$WORK/zip" && LC_ALL=C TZ=UTC && export LC_ALL TZ && find . -type f | sort | zip -q -X -@ "$OUT/$ZIP")
 (cd "$OUT" && sha256sum "$ZIP")
