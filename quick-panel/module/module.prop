@@ -1,0 +1,6 @@
+id=a36_quick_panel
+name=A36 Smoother Quick Panel
+version=1.0
+versionCode=10
+author=Tarnished-Af
+description=Less stutter when the quick panel opens: tiles stay ready and debug work is skipped. After DFRoot, soft reboot once. Switches itself off if a start fails or Android is updated.

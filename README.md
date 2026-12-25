@@ -138,6 +138,10 @@ su -c "$F check"      # after the soft reboot: does the phone match your choices
 
 Changes take effect after a soft reboot, which you start yourself. Your choices survive updates. Turning some features off also deletes the data of their app; see [`docs/toggles.md`](docs/toggles.md).
 
+## Separate module: smoother quick panel
+
+[`quick-panel`](quick-panel/README.md) is a small extra module that makes the quick panel stutter less when it opens. It does not need FlagshipLite and only fits the same phone and firmware.
+
 ## Known issues
 
 - **Big clock:** it is invisible for a moment while it stretches after waking.
