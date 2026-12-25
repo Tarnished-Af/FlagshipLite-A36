@@ -77,3 +77,10 @@
 - **What the log shows:** the app (`com.samsung.android.kgclient`) was installed and enabled. The Knox Guard hardware service took 63 seconds to answer, and the lock was set within a second of the answer. At the soft reboot before, the same check passed. The likely reason is the busy `init` of section 10. A recorder for `init` was running at the time and may have made it slower.
 - **What helped:** one normal restart (`adb reboot`), which starts the original system without root or module. The lock was gone. This is a single case; if the lock stays, contact whoever manages the lock.
 - **Status:** with Hybrid Mount the start is fast again (section 10) and the lock did not come back in the first test.
+
+## 12. Samsung DeX
+- **Samsung's own button stays hidden:** SystemUI on this phone always treats the DeX tile as not available (`TileFeatureChecker.isAvailableCustomTile`), and no setting or flag changes that. Showing it would need changed copies of SystemUI and the launcher. The module has its own button instead, which opens the same screen list.
+- **Wireless only:** the module turns on wireless DeX. DeX over a cable is not supported.
+- **Laptop mouse in the Wireless Display window:** Windows offers a mouse, but Samsung's `libremotedisplay_wfd.so` accepts only the keyboard, and we found no setting for it. scrcpy with `--mouse=uhid --keyboard=uhid` works instead.
+- **Smart View during DeX:** One UI says that Smart View cannot be opened while DeX is in use.
+- **Not tested:** TVs, and other wireless screens than a Windows laptop.

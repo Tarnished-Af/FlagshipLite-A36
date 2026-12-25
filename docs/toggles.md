@@ -17,6 +17,7 @@
 | `offline_llm` | none (the model is a separate APK) | the 3 language model flags |
 | `camera_share` | `HWResourceShare` and its 2 XMLs | none |
 | `camera_gallery` | none | 13 camera, Gallery and media flags |
+| `dex` | our `DexButton` app (installed to `/data`) | DeX mode |
 | `extras` | none | battery health, app casting, voice memo, transition sound |
 
 File assignments are in `manifest.json` and flag assignments in `patch/feature_flags.tsv`. Files are certain, because each belongs to a named app or library. Some flags are grouped by name only: `camera_gallery`, `extras`, and `PERSONALIZED_DATA_CORE` under `now_brief`.
@@ -30,7 +31,7 @@ No feature is known to strictly require another. `recommends=` in a feature file
 1. The zip carries all files under `payload/`. Nothing there is mounted.
 2. `bin/a36ff apply` builds a new `system/` folder from hard links to the enabled files, writes `floating_feature.xml` and `system.prop`, sets owner and SELinux labels, and swaps the folder in. Any failure before the swap leaves the module as it was.
 3. The old folder may still be mounted, so it is moved to `.old/` and deleted only after a full reboot.
-4. The flag file is always built from a stock copy made at flash time, with all 36 known keys set to either the feature value or the stock value. Stock values are those of `A366EXXUCDZIF`.
+4. The flag file is always built from a stock copy made at flash time, with all 37 known keys set to either the feature value or the stock value. Stock values are those of `A366EXXUCDZIF`.
 
 Nothing reboots by itself.
 
@@ -40,6 +41,7 @@ Nothing reboots by itself.
 - **Smart Suggestions:** disabled for user 0 before the folder is swapped, because the older stock version can crash if it comes back enabled. Stock ships it disabled.
 - **Photo Editor:** goes back to the stock version after the soft reboot.
 - **OfflineLanguageModel:** is uninstalled after the soft reboot, together with its data.
+- **Samsung DeX:** the DeX button app is uninstalled after the soft reboot.
 - **Live blur:** its `system.prop` values stay in memory until a cold reboot.
 
 ## Zips without Samsung files
@@ -56,9 +58,9 @@ Commands: `a36ff files` lists what is missing, `a36ff import` adds what is in Do
 
 ## Apps in `/data`
 
-`photo_assist` and `offline_llm` each have an app that lives in `/data`. `build.sh` writes the list to `features/apps.tsv` from `manifest.json`.
+`photo_assist`, `offline_llm` and `dex` each have an app that lives in `/data`. `build.sh` writes the list to `features/apps.tsv` from `manifest.json`.
 
-- **Install:** `boot-completed.sh` installs the app after the soft reboot if the feature is on and the app is missing or older. Photo Editor comes from the zip, or from Download with a `--no-apks` zip such as the release. The language model is 3.13 GB, so the module looks for it in the phone's Download folder under any file name, and checks its size and SHA-256 before installing. After that the file in Download can be deleted.
+- **Install:** `boot-completed.sh` installs the app after the soft reboot if the feature is on and the app is missing or older. The DeX button is our own app and always comes from the zip. Photo Editor comes from the zip, or from Download with a `--no-apks` zip such as the release. The language model is 3.13 GB, so the module looks for it in the phone's Download folder under any file name, and checks its size and SHA-256 before installing. After that the file in Download can be deleted.
 - **Buttons:** the module screen shows **Download** (opens an APKMirror search for the exact version) when the file is missing, and **Install now** when it is there. The command is `a36ff install offline_llm`.
 - **Remove:** happens only when you switch the feature off, once, after the next soft reboot. Switching it back on before the reboot cancels it. An app you later install by hand is left alone.
 
