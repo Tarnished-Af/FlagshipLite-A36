@@ -251,7 +251,7 @@ P
   FULL=$M; M="$R/two/modules/a36_flagship_clean"; mkdir -p "$M"; rm -rf "$R/conf" "$R/dl"; mkdir -p "$R/dl/sub"
   python3 -c 'import sys,zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$W"/out2/*code-only.zip "$M"
   mkdir -p "$M/base"; cp "$FULL/base/floating_feature.xml" "$M/base/"
-  FREE="animations aod_wallpaper camera_gallery extras live_blur offline_llm photo_assist"
+  FREE="animations aod_wallpaper camera_gallery dex extras live_blur offline_llm photo_assist"
   echo enabled > "$R/ss"
   : > "$CALLS"; ff apply | grep -q '^Waiting: Galaxy AI core' || die "$NAME: waiting not reported"
   # shellcheck disable=SC2086

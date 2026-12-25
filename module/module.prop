@@ -1,6 +1,6 @@
 id=a36_flagship_clean
 name=FlagshipLite A36
-version=2.0.2
-versionCode=20026
+version=2.1.0-dev1
+versionCode=21001
 author=Tarnished-Af
 description=Flagship features for the A366E, each with its own on/off switch.
