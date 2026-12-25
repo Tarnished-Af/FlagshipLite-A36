@@ -47,7 +47,7 @@ class TintTest {
         SurfaceControl.nativeSetBlurRegionsEx(1, window, r);
         for (Layer l : layers.values()) {
             if (l.parent != window || l.alpha == 0) continue;
-            check(r.length > 0, "nothing left on screen without blur");
+            check(r.length > 0 || (l.color[0] < 0 && l.z != -1000), "nothing left on screen without blur");  // empty frames may stay
             check(l.z != -1000 || l.color[0] < 0, "the blur layer has no fill");
             check(l.color[0] < 0 || l.alpha <= 0.9f, "no layer hides the screen");
         }
@@ -62,7 +62,7 @@ class TintTest {
     /** Visible tints of a window, lowest first. */
     static List<Layer> tints(long window) {
         List<Layer> l = new ArrayList<>();
-        for (Layer x : layers.values()) if (x.parent == window && x.z != -1000 && x.z != -1 && x.alpha > 0) l.add(x);
+        for (Layer x : layers.values()) if (x.parent == window && x.z != -1000 && x.z != -1 && x.alpha > 0 && x.color[0] >= 0) l.add(x);
         l.sort((a, b) -> a.z - b.z);
         for (int i = 0; i < l.size(); i++) check(l.get(i).z > -1000 && l.get(i).z < 0, "tint between blur and window");
         return l;
@@ -119,6 +119,7 @@ class TintTest {
         near(tints(300).get(0).alpha, 0.6f * (1 - 165f / 245), "home edit card alpha");
         check(tints(300).get(0).color[0] < 0.15f, "home edit card is not foggy");
 
+        stack();
         /* The app drawer without Good Lock asks for more than everything. */
         draw(300, new Region(250, 3, 0, 0, 1080, 2340, 15, 34, 255, 175, 10));
         near(tints(300).get(0).alpha, 0.4125f, "app drawer tint lets the blur through");
@@ -144,6 +145,37 @@ class TintTest {
         check(kept == 16 * 3, "old windows let go of their layers: " + kept);
         check(SurfaceControl.released() == layers.size() - kept, "removed layers are freed");
         System.out.println("tint ok");
+    }
+
+    /** The tint inside a layer that shows only a part of it. */
+    static Layer[] cut(long window) {
+        for (java.util.Map.Entry<Long, Layer> e : layers.entrySet())
+            if (e.getValue().parent == window && e.getValue().z != -1000 && e.getValue().color[0] < 0)
+                for (Layer l : layers.values()) if (l.parent == e.getKey() && l.alpha > 0) return new Layer[] {e.getValue(), l};
+        return null;
+    }
+
+    /** Stacked notifications, with the places measured on a screenshot. */
+    static void stack() {
+        Region front = new Region(300, 1, 37, 338, 1006, 203, 5, 22, 250, 142, -23), behind = new Region(300, 0.5f, 77, 352, 926, 203, 5, 22, 250, 142, -23);
+        for (int order = 0; order < 2; order++) {
+            draw(300, order == 0 ? behind : front, order == 0 ? front : behind);
+            check(tints(300).size() == 1 && tints(300).get(0).crop.top == 338, "the front card has its tint");
+            Layer[] c = cut(300);
+            check(c != null && c[0].z < -1 && c[0].crop.top == 541 && c[0].crop.bottom == 555 && c[0].crop.left == 77, "the one behind shows only below it");
+            check(c[1].crop.top == 352 && c[1].crop.bottom == 555 && c[1].corner == 1357, "and keeps its corners");
+            near(c[1].alpha, 0.5f * 0.3143f, "and its strength");
+        }
+        draw(300, front, new Region(300, 1, 200, 400, 300, 80, 5, 22, 250, 142, -23));
+        check(tints(300).size() == 2 && cut(300) == null, "a button on a card keeps its tint, and nothing is left of the stack");
+        draw(300, new Region(300, 0.5f, 77, 345, 926, 190, 5, 22, 250, 142, -23), front);
+        check(tints(300).size() == 1 && cut(300) == null, "a card fully behind another one is not seen");
+        draw(300, card(1, 0), card(1, 1));
+        check(tints(300).size() == 2 && cut(300) == null, "cards below each other are whole");
+        draw(300, behind, front);
+        check(cut(300) != null, "a stack again");
+        draw(300);
+        check(tints(300).isEmpty() && cut(300) == null, "all of it goes with the blur");
     }
 
     /** In the launcher, which has strengths of its own. */

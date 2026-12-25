@@ -139,6 +139,7 @@ static void read_floats(JNIEnv *env, jobject region, jmethodID getter, const jfi
  * colors, without touching the text.
  */
 #define MAX_TINTS 32
+#define MAX_CUTS 8           /* cards that are partly behind another one */
 #define MAX_WINDOWS 16
 #define KEYS_LIGHT 24        /* percent; measured on photos of a stock PIN pad */
 #define KEYS_COLOR 1.25f     /* how much of the wallpaper's color that light has, against white */
@@ -175,6 +176,9 @@ static struct window {
     int blur_on_window;
     jlong blur;
     jlong tint[MAX_TINTS];
+    int cut;                 /* cut tints in use */
+    jlong frame[MAX_CUTS];   /* shows only the visible part of the tint inside */
+    jlong cut_tint[MAX_CUTS];
     jlong glow;
     jlong old_glow;          /* the colors before these, under them while they fade in */
     long fade;               /* how long that takes, in milliseconds; 0: not fading */
@@ -519,6 +523,10 @@ static struct window *find_window(JNIEnv *env, jclass sc_class, jlong tx, int la
         if (!create) return NULL;
         let_go(env, sc_class, tx, &w->blur);
         for (int i = 0; i < MAX_TINTS; i++) let_go(env, sc_class, tx, &w->tint[i]);
+        for (int i = 0; i < MAX_CUTS; i++) {
+            let_go(env, sc_class, tx, &w->cut_tint[i]);
+            let_go(env, sc_class, tx, &w->frame[i]);
+        }
         w->layer_id = layer_id;
         let_go(env, sc_class, tx, &w->glow);
         let_go(env, sc_class, tx, &w->old_glow);
@@ -526,7 +534,7 @@ static struct window *find_window(JNIEnv *env, jclass sc_class, jlong tx, int la
         w->glow_key = 0;
         w->glow_alpha = 0.0f;
         drop_mask(env, w);
-        w->shown = 0;
+        w->shown = w->cut = 0;
         w->blur_on_window = 1;  /* not known, so clear it */
     }
     w->last_used = ++clock_ticks;
@@ -564,10 +572,44 @@ static void set_alpha(JNIEnv *env, jclass sc_class, jlong tx, jlong layer, float
     (*env)->CallStaticVoidMethod(env, sc_class, s_set_alpha, tx, layer, (jdouble)alpha);
 }
 
-static void show_tint(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct window *w, const struct blur_region *b, struct tint t) {
-    if (t.alpha <= 0.01f || w->shown == MAX_TINTS) return;
-    jlong *layer = &w->tint[w->shown];
-    if (!have_layer(env, sc_class, tx, sc, layer, BLUR_LAYER + 1 + w->shown, FORMAT_TRANSLUCENT, FX_SURFACE_EFFECT | NO_COLOR_FILL)) return;
+/*
+ * Stacked notifications: a narrower card lies behind the first one and shows
+ * only below it. One UI's shader lets the front card replace what is behind
+ * it, but two of our gray layers add up. So the one behind starts where the
+ * front card ends. Returns the first visible row of card i.
+ */
+static int32_t visible_top(const struct blur_region *r, int whole, int i) {
+    const struct blur_region *b = &r[i];
+    int32_t top = b->rect[1];
+    for (int j = 0; j < whole; j++) {
+        const struct blur_region *f = &r[j];
+        if (j == i || is_background(f) || f->alpha <= 0.0f || f->alpha < b->alpha) continue;
+        if (f->rect[0] + 4 > b->rect[0] || f->rect[2] - 4 < b->rect[2]) continue;    /* not wider on both sides */
+        if (f->rect[1] > b->rect[1] || f->rect[3] <= top) continue;                  /* not over its top */
+        /* A card on top of a larger one, such as a button, comes after it. */
+        if (f->rect[3] >= b->rect[3] && j < i) continue;
+        top = f->rect[3] < b->rect[3] ? f->rect[3] : b->rect[3];
+    }
+    return top;
+}
+
+static void show_tint(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct window *w, const struct blur_region *b, int32_t top, struct tint t) {
+    if (t.alpha <= 0.01f || top >= b->rect[3]) return;
+    jlong *layer;
+    int flags = FX_SURFACE_EFFECT | NO_COLOR_FILL, cut = top > b->rect[1] && w->cut < MAX_CUTS;
+    if (cut) {
+        /* The tint keeps its full size, so its corners stay as they are, inside a layer that has the size of the visible part. */
+        jlong *frame = &w->frame[w->cut];
+        layer = &w->cut_tint[w->cut];
+        if (!have_layer(env, sc_class, tx, sc, frame, BLUR_LAYER + 1 + MAX_TINTS + w->cut, FORMAT_TRANSLUCENT, flags) ||
+            !have_layer(env, sc_class, tx, *frame, layer, 0, FORMAT_TRANSLUCENT, flags)) return;
+        set_color(env, sc_class, tx, *frame, (const float[]){ -1.0f, -1.0f, -1.0f });  /* no fill */
+        (*env)->CallStaticVoidMethod(env, sc_class, s_set_crop, tx, *frame, b->rect[0], top, b->rect[2], b->rect[3]);
+    } else {
+        if (w->shown == MAX_TINTS) return;
+        layer = &w->tint[w->shown];
+        if (!have_layer(env, sc_class, tx, sc, layer, BLUR_LAYER + 1 + w->shown, FORMAT_TRANSLUCENT, flags)) return;
+    }
     set_color(env, sc_class, tx, *layer, t.rgb);
     set_alpha(env, sc_class, tx, *layer, clamp(t.alpha, 0.0f, 0.9f) * b->alpha);
     (*env)->CallStaticVoidMethod(env, sc_class, s_set_crop, tx, *layer, b->rect[0], b->rect[1], b->rect[2], b->rect[3]);
@@ -577,7 +619,8 @@ static void show_tint(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct w
         (*env)->CallStaticVoidMethod(env, sc_class, s_set_corner, tx, *layer, (jdouble)c[0]);
     else
         (*env)->CallStaticVoidMethod(env, sc_class, s_set_corners, tx, *layer, (jdouble)c[0], (jdouble)c[2], (jdouble)c[4], (jdouble)c[6]);
-    w->shown++;
+    if (cut) w->cut++;
+    else w->shown++;
 }
 
 static void apply(jlong tx, jlong surface, struct blur_region *r, int count) {
@@ -855,12 +898,14 @@ static int draw_behind(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct 
     int done = 0;
     struct window *w = find_window(env, sc_class, tx, id, behind && (count > 0 || shape->path));
     if (w) {
-        int before = w->shown;
-        w->shown = 0;
+        int before = w->shown, cut_before = w->cut;
+        w->shown = w->cut = 0;
         if (behind && have_layer(env, sc_class, tx, sc, &w->blur, BLUR_LAYER, FORMAT_TRANSLUCENT, FX_SURFACE_EFFECT | NO_COLOR_FILL)) {
             if (keypad && !logged_keys) { logged_keys = 1; LOGI("PIN pad: %d regions", whole); }
+            int stacks = setting("debug.a36blur.stack", 1);
             for (int i = 0; i < whole; i++) {
                 struct tint t;
+                int32_t top = r[i].rect[1];
                 if (keypad && is_key(r, i)) {
                     /* Same blur as the background, so the button has its color. */
                     r[i].radius = r[0].radius;
@@ -872,8 +917,9 @@ static int draw_behind(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct 
                 } else {
                     t = card_tint(&r[i]);
                     t.alpha *= cards;
+                    if (stacks && !keypad) top = visible_top(r, whole, i);
                 }
-                show_tint(env, sc_class, tx, sc, w, &r[i], t);
+                show_tint(env, sc_class, tx, sc, w, &r[i], top, t);
             }
             apply(tx, w->blur, r, count);
             show_glow(env, sc_class, tx, sc, w, shape);
@@ -895,6 +941,8 @@ static int draw_behind(JNIEnv *env, jclass sc_class, jlong tx, jlong sc, struct 
         }
         for (int i = w->shown; i < before; i++)
             if (w->tint[i]) set_alpha(env, sc_class, tx, w->tint[i], 0.0f);
+        for (int i = w->cut; i < cut_before; i++)
+            if (w->cut_tint[i]) set_alpha(env, sc_class, tx, w->cut_tint[i], 0.0f);
     }
     pthread_mutex_unlock(windows_lock);
     if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
