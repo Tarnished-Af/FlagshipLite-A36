@@ -76,7 +76,7 @@ DFRoot is temporary root. The bootloader stays locked, and a normal restart brin
 3. **Mount module.** In KernelSU Manager, install [Hybrid Mount](https://github.com/Hybrid-Mount/meta-hybrid_mount) and choose **OverlayFS**.
 4. **Flash.** In KernelSU Manager, open **Modules > Install from storage** and pick the FlagshipLite zip. It takes the apps from Download.
 5. **Soft reboot** from KernelSU Manager. Do not touch the screen until "Phone is starting" is gone.
-6. **Umount setting.** In KernelSU Manager, keep the global **Umount modules** on. Under **Superuser**, turn it off for [these 8 apps](#umount-list).
+6. **Umount setting.** In KernelSU Manager, under **Superuser**, turn **Umount modules** off for [these 8 apps](#umount-list), or turn it off for all apps at once as described there.
 7. **Check.** Open the module's screen. It shows every switch, and a **Download** button for any app that is still missing.
 
 If you add an app later, tap **Add found files** on the module screen and soft reboot again. The rest of the module works in the meantime.
@@ -118,6 +118,8 @@ Set **Umount modules = off** for these 8 apps, or they crash because they cannot
 - `com.samsung.android.smartsuggestions`
 - `com.sec.android.mimage.photoretouching`
 - `com.samsung.android.visual.cloudcore`
+
+Or turn off **Umount modules by default** in KernelSU's settings, which covers all apps without their own profile. Every app, including banking apps, can then see the modules.
 
 ## Restarting the phone
 
