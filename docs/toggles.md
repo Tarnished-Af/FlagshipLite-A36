@@ -70,7 +70,7 @@ Before the reset, keep these on your PC: the module zip, the 8 Samsung APKs (wit
 
 1. Finish the phone's setup with internet on, and keep the firmware at `A366EXXUCDZIF`. Turn off automatic system updates.
 2. Copy the module zip and all APKs to the phone's Download folder first. The module takes the APKs from there while it is being flashed, so one soft reboot is enough.
-3. In DFRoot set **Automatic soft reboot** and **Start on Boot** to off, then tap **Run**.
+3. In DFRoot tap the gear icon, set **Auto Soft Reboot** and **Start at Boot** to off, go back and tap **Launch Root**.
 4. In KernelSU Manager install Hybrid Mount and choose **OverlayFS**, not Magic. Then flash the module zip. Everything is on by default.
 5. Soft reboot, and do not touch the screen until "Phone is starting" is gone. Photo Editor and the language model install by themselves; the language model can take a few minutes. Progress is in `/data/local/tmp/a36flagship.log`.
 6. In KernelSU Manager > Superuser, turn **Umount modules** off for the apps listed on the module screen. The module cannot do this step, because KernelSU has no command for it.

@@ -14,4 +14,4 @@ Module version 2.0.2, 25 December 2026. Its code is the same as 2.0.2-dev1, the 
 ## Reboot Behavior Notes
 - **Cold reboot** clears DFRoot and all KernelSU mounts, returning `/system` to stock (though `/data` changes persist). Use the module **Action** button before planned cold reboots so `com.samsung.android.smartsuggestions` is disabled cleanly before returning to stock.
 - **Soft reboot** (KernelSU Manager -> Soft Reboot) preserves DFRoot and module mounts.
-- To re-enable root and mounts after a cold reboot: run **DFRoot -> Run**, then **KernelSU Manager -> Soft Reboot**.
+- To re-enable root and mounts after a cold reboot: run **DFRoot -> Launch Root**, then **KernelSU Manager -> Soft Reboot**.

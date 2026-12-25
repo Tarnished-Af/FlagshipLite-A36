@@ -72,8 +72,16 @@ DFRoot is temporary root. The bootloader stays locked, and a normal restart brin
 > A first install on a freshly reset phone has not been tested. Back up your data first.
 
 1. **Get the files.** Download the module zip from [Releases](https://github.com/Tarnished-Af/FlagshipLite-A36/releases) and the [Samsung apps](#samsung-apps) from APKMirror. Put the apps in the phone's **Download** folder. Any file name is fine.
-2. **Root.** Install [DFRoot](https://github.com/diabl0w/DFRoot) and KernelSU Manager from [diabl0w's KernelSU releases](https://github.com/diabl0w/KernelSU/releases). In DFRoot, turn **Automatic soft reboot** and **Start on Boot** off, then tap **Run**.
-3. **Mount module.** In KernelSU Manager, install [Hybrid Mount](https://github.com/Hybrid-Mount/meta-hybrid_mount) and choose **OverlayFS**. Once FlagshipLite is installed and you have soft rebooted, its card should show **Magic Mount: 0**.
+2. **Root.** Install [DFRoot](https://github.com/diabl0w/DFRoot) and KernelSU Manager from [diabl0w's KernelSU releases](https://github.com/diabl0w/KernelSU/releases). In DFRoot, tap the gear icon and turn **Start at Boot** and **Auto Soft Reboot** off. Go back and tap **Launch Root**.
+
+   <img src="docs/images/step-dfroot.webp" alt="DFRoot main screen with the gear icon and Launch Root outlined" width="420">
+
+   <img src="docs/images/step-dfroot-settings.webp" alt="DFRoot settings with Start at Boot and Auto Soft Reboot switched off" width="420">
+3. **Mount module.** In KernelSU Manager, install [Hybrid Mount](https://github.com/Hybrid-Mount/meta-hybrid_mount), open it, and on the **Config** tab choose **OVERLAYFS** under **Default Backend**. Tap the save button at the bottom right.
+
+   <img src="docs/images/step-hybrid-overlayfs.webp" alt="Hybrid Mount Config tab with OVERLAYFS and the save button outlined" width="420">
+
+   Once FlagshipLite is installed and you have soft rebooted, its card should show **Magic Mount: 0**.
 
    <img src="docs/images/step-hybrid-mount.webp" alt="Hybrid Mount card showing OverlayFS 2 and Magic Mount 0" width="420">
 4. **Flash.** In KernelSU Manager, open **Module**, tap the blue **+** button and pick the FlagshipLite zip. It takes the apps from Download.
@@ -142,10 +150,10 @@ Or turn off **Umount modules by default** in KernelSU's settings, which covers a
 
   <img src="docs/images/action-screen.webp" alt="Action screen asking for Volume Down to reboot" width="420">
 
-- **After a normal restart:** run DFRoot, then soft reboot from KernelSU Manager. The module turns Smart Suggestions back on.
+- **After a normal restart:** tap **Launch Root** in DFRoot, then soft reboot from KernelSU Manager. The module turns Smart Suggestions back on.
 - Leave a few minutes between soft reboots.
 
-If something goes wrong, a normal restart always starts the stock system. You can then turn the module off in KernelSU Manager.
+If something goes wrong, a normal restart always starts the stock system. You can then turn the module off in KernelSU Manager. If a module crashes the phone as soon as root starts, turn on **Disable KSU Modules** in DFRoot's settings first: the next run starts with all modules disabled.
 
 ## Turning features on and off
 
