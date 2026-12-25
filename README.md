@@ -24,9 +24,11 @@ The repository and the release zip contain **no Samsung files**. You download th
 | :---: | :---: | :---: |
 | <img src="docs/images/lock-screen.webp" alt="Lock screen with a tall glass clock over a sunset wallpaper" width="200"> | <img src="docs/images/always-on.webp" alt="Always On Display with the wallpaper character on black" width="200"> | <img src="docs/images/optimiser.webp" alt="A36 Optimiser screen with its Optimise button and switches" width="200"> |
 
-| Recents | App drawer |
-| :---: | :---: |
-| <img src="docs/images/recents.webp" alt="Recent apps screen with live blur" width="200"> | <img src="docs/images/app-drawer.webp" alt="App drawer with live blur" width="200"> |
+| Recents | App drawer | Galaxy AI settings |
+| :---: | :---: | :---: |
+| <img src="docs/images/recents.webp" alt="Recent apps screen with live blur" width="200"> | <img src="docs/images/app-drawer.webp" alt="App drawer with live blur" width="200"> | <img src="docs/images/galaxy-ai.webp" alt="The Galaxy AI settings menu on the phone" width="200"> |
+
+The Galaxy AI menu also shows features that FlagshipLite may not add or that were not tested. [What works](#what-works) is the list to go by.
 
 ## What works
 
