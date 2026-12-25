@@ -1,0 +1,173 @@
+#!/system/bin/sh
+# The optimiser behind the module screen.
+#   a36opt status                 what the screen shows
+#   a36opt optimise               compile the apps you use and turn extras off
+#   a36opt stop                   stop compiling
+#   a36opt extra PACKAGE on|off   an app from the list below
+#   a36opt quiet PACKAGE on|off   on: no background activity
+#   a36opt scan on|off            Wi-Fi scanning while Wi-Fi is off
+#   a36opt undo                   put back everything changed here
+# Nothing is uninstalled, and no app data is touched.
+
+STATE=${A36OPT_STATE:-/data/adb/a36_optimiser}
+JOB=$STATE/job
+CHANGED=$STATE/changed
+WAKE=${A36OPT_WAKE:-/sys/power}
+
+# Ads, app suggestions and usage reports. All of these are on the Universal
+# Android Debloater "Recommended" list for removal.
+EXTRAS="com.aura.oobe.samsung com.samsung.android.mapsagent com.mygalaxy.service
+com.samsung.android.mfi com.samsung.attribution com.sec.android.CcInfo com.qti.qcc
+com.samsung.android.networkdiagnostic com.google.android.feedback"
+
+# Finance, Knox and FlagshipLite apps are never changed.
+protected() {
+  case "$1" in
+    *knox*|*finance*|*kgclient*|*klmsagent*|*.mdm|*samsungsure*|me.weishu.kernelsu|df.root|\
+    com.samsung.android.aicore|com.samsung.android.hwresourceshare*|com.samsung.mediasearch|\
+    com.samsung.android.ssco|com.samsung.android.app.interpreter|com.samsung.android.smartsuggestions|\
+    com.sec.android.mimage.photoretouching|com.samsung.android.visual.cloudcore|\
+    com.samsung.android.offline.languagemodel) return 0 ;;
+  esac
+  return 1
+}
+
+die() { echo "$*" >&2; exit 1; }
+packages() { pm list packages "$@" --user 0 2>/dev/null </dev/null | sed -n 's/^package://p'; }
+has() { printf '%s\n' "$1" | grep -Fxq "$2"; }
+# Remembers what was changed here, so undo leaves everything else alone.
+remember() { grep -Fxq "$1" "$CHANGED" 2>/dev/null || echo "$1" >> "$CHANGED"; }
+forget() {
+  [ -f "$CHANGED" ] || return 0
+  grep -Fxv "$1" "$CHANGED" > "$CHANGED.new"
+  mv "$CHANGED.new" "$CHANGED"
+}
+running() { [ -f "$JOB.pid" ] && kill -0 "$(cat "$JOB.pid")" 2>/dev/null; }
+compiled() { dumpsys package dexopt 2>/dev/null | grep -c '\[status=speed'; }
+
+extra() {
+  has "$(printf '%s\n' $EXTRAS)" "$1" || die "$1 is not on the list."
+  if [ "$2" = off ]; then
+    has "$(packages -d)" "$1" && return 0
+    pm disable-user --user 0 "$1" >/dev/null 2>&1 </dev/null
+    has "$(packages -d)" "$1" || die "Android would not turn off $1."
+    remember "extra $1"
+  else
+    pm enable --user 0 "$1" >/dev/null 2>&1 </dev/null
+    has "$(packages -e)" "$1" || die "Android would not turn on $1."
+    forget "extra $1"
+  fi
+}
+
+quiet() {
+  ! protected "$1" || die "$1 is protected."
+  has "$(packages -3)" "$1" || die "$1 is not one of your apps."
+  mode=allow
+  [ "$2" = off ] || mode=ignore
+  cmd appops set --user 0 "$1" RUN_ANY_IN_BACKGROUND $mode >/dev/null 2>&1 </dev/null
+  cmd appops get --user 0 "$1" RUN_ANY_IN_BACKGROUND 2>/dev/null </dev/null | grep -q "RUN_ANY_IN_BACKGROUND: $mode" ||
+    { [ $mode = allow ] && ! has "$(quieted)" "$1"; } || die "Android did not accept the change for $1."
+  if [ $mode = ignore ]; then remember "quiet $1"; else forget "quiet $1"; fi
+}
+quieted() { cmd appops query-op --user 0 RUN_ANY_IN_BACKGROUND ignore 2>/dev/null </dev/null; }
+
+scan() {
+  value=1
+  [ "$1" = on ] || value=0
+  settings put global wifi_scan_always_enabled $value </dev/null
+  [ "$(settings get global wifi_scan_always_enabled </dev/null)" = $value ] || die "Android did not accept the change."
+  if [ $value = 0 ]; then remember "scan -"; else forget "scan -"; fi
+}
+
+# Your apps, and every other app with an icon on the home screen.
+to_compile() {
+  {
+    packages -3
+    cmd package query-activities --brief --user 0 -a android.intent.action.MAIN -c android.intent.category.LAUNCHER 2>/dev/null </dev/null |
+      sed -n 's#^ *\([A-Za-z0-9_.]*\)/.*#\1#p'
+  } | grep -v '^com.android.systemui$' | sort -u
+}
+
+job() {
+  echo $$ > "$JOB.pid"
+  trap 'rm -f "$JOB.pid"; echo a36opt > "$WAKE/wake_unlock"' EXIT
+  trap 'echo "stopped $(date +%s)" > "$JOB"; exit 1' TERM
+  echo a36opt > "$WAKE/wake_lock"
+  started=$(date +%s)
+  echo "running 0 0 -" > "$JOB"
+  installed=$(packages)
+  not_off=0
+  for app in $EXTRAS; do
+    has "$installed" "$app" || continue
+    (extra "$app" off) 2>/dev/null || not_off=$((not_off + 1))
+  done
+  before=$(compiled)
+  apps=$(to_compile)
+  total=$(printf '%s\n' "$apps" | grep -c .)
+  n=0
+  failed=0
+  for app in $apps; do
+    n=$((n + 1))
+    echo "running $n $total $app" > "$JOB"
+    # Without -f, Android skips what is already up to date.
+    cmd package compile -m speed-profile "$app" 2>&1 </dev/null | grep -q Success || failed=$((failed + 1))
+  done
+  now=$(date +%s)
+  echo "done $now $total $failed $(($(compiled) - before)) $((now - started)) $not_off" > "$JOB"
+}
+
+status() {
+  echo "version $(sed -n 's/^version=//p' "${0%/*}/module.prop")"
+  if [ -f "$JOB" ]; then
+    case "$(cat "$JOB")" in
+      running*) if running; then echo "job $(cat "$JOB")"; else echo "job stopped"; fi ;;
+      *) echo "job $(cat "$JOB")" ;;
+    esac
+  fi
+  installed=$(packages)
+  disabled=$(packages -d)
+  for app in $EXTRAS; do
+    has "$installed" "$app" || continue
+    if has "$disabled" "$app"; then echo "extra off $app"; else echo "extra on $app"; fi
+  done
+  if [ "$(settings get global wifi_scan_always_enabled </dev/null)" = 0 ]; then echo "scan off"; else echo "scan on"; fi
+  quieted=$(quieted)
+  for app in $(packages -3 | sort); do
+    ! protected "$app" || continue
+    if has "$quieted" "$app"; then echo "app quiet $app"; else echo "app normal $app"; fi
+  done
+}
+
+undo() {
+  [ -s "$CHANGED" ] || return 0
+  cp "$CHANGED" "$CHANGED.undo"
+  failed=
+  while read -r kind name; do
+    case "$kind" in
+      extra) (extra "$name" on) 2>/dev/null ;;
+      # An app that is gone needs no undo.
+      quiet) if has "$(packages -3)" "$name"; then (quiet "$name" off) 2>/dev/null; else forget "quiet $name"; fi ;;
+      scan) (scan on) 2>/dev/null ;;
+    esac || failed="$failed $name"
+  done < "$CHANGED.undo"
+  rm -f "$CHANGED.undo"
+  [ -z "$failed" ] || die "Could not put back:$failed"
+}
+
+mkdir -p "$STATE"
+case "$1 $#" in
+  "status 1") status ;;
+  "optimise 1")
+    running && exit 0
+    echo "running 0 0 -" > "$JOB"
+    setsid sh "$0" job >/dev/null 2>&1 </dev/null &
+    n=0
+    until running || [ $n = 20 ]; do sleep 0.1; n=$((n + 1)); done ;;
+  "job 1") job ;;
+  "stop 1") running && kill "$(cat "$JOB.pid")"; exit 0 ;;
+  "undo 1") undo ;;
+  "extra 3"|"quiet 3"|"scan 2")
+    for last in "$@"; do :; done
+    case "$last" in on|off) "$@" ;; *) die "Say on or off." ;; esac ;;
+  *) sed -n '2,10s/^# *//p' "$0" >&2; exit 2 ;;
+esac

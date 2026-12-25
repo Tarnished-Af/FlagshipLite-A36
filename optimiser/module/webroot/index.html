@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>A36 Optimiser</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f3f4f6; --card: #fff; --text: #15181d; --dim: #5a626e; --line: #e2e5ea;
+    --on: #1259c3; --off: #8b929d; --warn-bg: #fff0d4; --warn: #6b4300; --bad: #b3261e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0c0e11; --card: #181b20; --text: #eceef1; --dim: #a3abb7; --line: #2a2f37;
+      --on: #7fb0ff; --off: #6f7783; --warn-bg: #3a2b0d; --warn: #ffd78a; --bad: #ffb4ab;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.45 system-ui, sans-serif;
+    padding: max(28px, env(safe-area-inset-top)) 16px 48px;
+  }
+  main { max-width: 640px; margin: 0 auto; }
+  h1 { font-size: 26px; line-height: 1.2; margin: 0 4px 4px; }
+  h2 { font-size: 17px; margin: 28px 4px 8px; }
+  p { margin: 0; }
+  .sub { color: var(--dim); margin: 0 4px 20px; }
+  .banner { background: var(--warn-bg); color: var(--warn); border-radius: 16px; padding: 14px 16px; margin-bottom: 16px; }
+  .card { background: var(--card); border-radius: 20px; overflow: hidden; }
+  .row { display: flex; gap: 16px; align-items: flex-start; padding: 16px; cursor: pointer; }
+  .words { flex: 1; min-width: 0; }
+  .name { font-weight: 600; }
+  .dim { color: var(--dim); font-size: 14px; }
+  .note { font-size: 14px; margin-top: 6px; }
+  .risk { color: var(--bad); }
+  input[type=checkbox] {
+    appearance: none; flex: none; width: 50px; height: 30px; margin: 0; border-radius: 15px;
+    background: var(--off); position: relative; cursor: pointer; transition: background .15s;
+  }
+  input[type=checkbox]::after {
+    content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px;
+    border-radius: 50%; background: var(--card); transition: transform .15s;
+  }
+  input:checked { background: var(--on); }
+  input:checked::after { transform: translateX(20px); }
+  :focus-visible { outline: 3px solid var(--on); outline-offset: 2px; }
+  button {
+    font: inherit; font-weight: 600; min-height: 48px; padding: 0 22px; border-radius: 24px;
+    border: 0; background: var(--on); color: var(--card);
+  }
+  button.plain { background: none; color: var(--on); padding: 0 12px; }
+  .item + .item { border-top: 1px solid var(--line); }
+  button:disabled, input:disabled { opacity: .5; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0 0; font: inherit; font-size: 14px; }
+  .main { padding: 18px 16px; }
+  .main button { width: 100%; margin-top: 14px; }
+  progress { width: 100%; height: 8px; margin-top: 14px; accent-color: var(--on); }
+  .status { font-size: 14px; margin-top: 10px; overflow-wrap: anywhere; }
+  .item { padding: 0; }
+  .item .row { padding: 14px 16px; }
+  .name, .dim { overflow-wrap: anywhere; }
+  .foot { margin: 28px 0 0; text-align: center; }
+  [hidden] { display: none !important; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>A36 Optimiser</h1>
+  <p class="sub" id="version">Loading…</p>
+  <div class="banner" id="banner" role="status" hidden></div>
+
+  <div class="card main">
+    <div class="name">Optimise your phone</div>
+    <p class="dim">Compiles the most used code of your apps ahead of time, so they can open faster, and turns off the extras below. It can take about 10 minutes and works best on the charger. You can leave this screen.</p>
+    <progress id="progress" max="1" value="0" aria-label="Progress" hidden></progress>
+    <p class="status" id="job" role="status"></p>
+    <button id="go" disabled>Optimise</button>
+  </div>
+
+  <section id="extras" hidden>
+    <h2>Extras</h2>
+    <p class="sub">Ads, app suggestions and usage reports. On means the app may run.</p>
+    <div class="card" id="extraList"></div>
+  </section>
+
+  <h2>Wi-Fi</h2>
+  <div class="card" id="wifi"></div>
+
+  <section id="yours" hidden>
+    <h2>Background activity</h2>
+    <p class="sub">An app that is off here still opens normally, but may not notify you or update by itself. Leave messages, mail, calls and alarms on.</p>
+    <div class="card" id="appList"></div>
+  </section>
+
+  <p class="foot"><button class="plain" id="undo">Undo all changes</button></p>
+</main>
+<script>
+const TOOL = 'sh /data/adb/modules/a36_quick_panel/a36opt ';
+const $ = id => document.getElementById(id);
+let calls = 0, timer = 0, names = {};
+
+function run(args) {
+  return new Promise((resolve, reject) => {
+    if (typeof ksu === 'undefined') return reject(new Error('Open this screen from KernelSU Manager.'));
+    const name = 'a36opt_cb_' + (++calls);
+    window[name] = (code, out, err) => {
+      delete window[name];
+      code === 0 ? resolve(out) : reject(new Error((err || out || 'No answer.').trim()));
+    };
+    ksu.exec(TOOL + args, '{}', name);
+  });
+}
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text) e.textContent = text;
+  return e;
+}
+
+function banner(text, detail) {
+  $('banner').hidden = !text;
+  $('banner').textContent = text || '';
+  if (detail) $('banner').append(el('pre', '', detail));
+}
+
+// KernelSU knows the app names; older versions do not, so the package name stays.
+function learnNames(packages) {
+  const missing = packages.filter(p => !(p in names));
+  if (!missing.length || typeof ksu.getPackagesInfo !== 'function') return;
+  try {
+    for (const p of JSON.parse(ksu.getPackagesInfo(JSON.stringify(missing)))) names[p.packageName] = p.appLabel;
+  } catch (e) { /* package names are fine */ }
+}
+
+const label = p => names[p] || p;
+
+function toggle(title, detail, on, command) {
+  const item = el('div', 'item'), row = el('label', 'row'), words = el('div', 'words'), box = el('input');
+  words.append(el('div', 'name', title));
+  if (detail && detail !== title) words.append(el('div', 'dim', detail));
+  box.type = 'checkbox';
+  box.setAttribute('role', 'switch');
+  box.setAttribute('aria-label', title);
+  box.checked = on;
+  box.onchange = async () => {
+    box.disabled = true;
+    banner('');
+    try { await run(command(box.checked)); }
+    catch (e) { box.checked = !box.checked; banner('That did not work.', e.message); scrollTo({ top: 0 }); }
+    box.disabled = false;
+  };
+  row.append(words, box);
+  item.append(row);
+  return item;
+}
+
+function showJob(job) {
+  const [kind, a, b, c, d, e, f] = job || [];
+  const busy = kind === 'running';
+  $('progress').hidden = !busy;
+  $('go').textContent = busy ? 'Stop' : 'Optimise';
+  $('go').className = busy ? 'plain' : '';
+  $('go').disabled = false;
+  $('go').onclick = () => start(busy ? 'stop' : 'optimise');
+  let text = '';
+  if (busy) {
+    $('progress').max = +b || 1;
+    $('progress').value = +a;
+    text = +b ? 'App ' + a + ' of ' + b + ': ' + label(c) : 'Starting…';
+  } else if (kind === 'done') {
+    const minutes = Math.max(1, Math.round(e / 60));
+    text = 'Last done ' + new Date(a * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) + ': checked ' + b + ' apps in ' + minutes + ' min. ' +
+      (+d > 0 ? d + ' more parts are compiled now.' : 'Everything was already up to date.') +
+      (+c ? ' ' + c + ' apps could not be compiled.' : '') + (+f ? ' ' + f + ' extras could not be turned off.' : '');
+  } else if (kind === 'stopped') text = 'Stopped before the end. Tap Optimise to carry on.';
+  $('job').textContent = text;
+  clearTimeout(timer);
+  if (busy) timer = setTimeout(watch, 2000);
+}
+
+async function watch() {
+  try {
+    const rows = await read();
+    const job = rows.job[0];
+    showJob(job);
+    if (!job || job[0] !== 'running') draw(rows);
+  } catch (e) { banner('Could not read the progress.', e.message); }
+}
+
+async function start(command) {
+  $('go').disabled = true;
+  if (command === 'stop') $('job').textContent = 'Stopping after this app…';
+  banner('');
+  try { await run(command); } catch (e) { banner('That did not work.', e.message); }
+  if (command === 'stop') await new Promise(r => setTimeout(r, 1500));
+  await watch();
+}
+
+async function read() {
+  const rows = { version: [], job: [], extra: [], scan: [], app: [] };
+  for (const line of (await run('status')).split('\n')) {
+    const [kind, ...rest] = line.trim().split(' ');
+    if (rows[kind]) rows[kind].push(rest);
+  }
+  return rows;
+}
+
+function draw(rows) {
+  $('version').textContent = 'Version ' + rows.version[0][0];
+  learnNames(rows.extra.concat(rows.app).map(r => r[1]));
+  $('extras').hidden = !rows.extra.length;
+  $('extraList').replaceChildren(...rows.extra.map(([s, p]) =>
+    toggle(label(p), p, s === 'on', on => 'extra ' + p + (on ? ' on' : ' off'))));
+  $('wifi').replaceChildren(toggle('Scan while Wi-Fi is off', 'Helps apps find your location, but uses some battery.',
+    rows.scan[0][0] === 'on', on => 'scan ' + (on ? 'on' : 'off')));
+  $('yours').hidden = !rows.app.length;
+  $('appList').replaceChildren(...rows.app
+    .sort((x, y) => label(x[1]).localeCompare(label(y[1])))
+    .map(([s, p]) => toggle(label(p), p, s === 'normal', on => 'quiet ' + p + (on ? ' off' : ' on'))));
+}
+
+$('undo').onclick = async () => {
+  $('undo').disabled = true;
+  try { await run('undo'); banner('Everything changed on this screen is back as it was. Compiled apps stay compiled.'); }
+  catch (e) { banner('Not everything could be put back.', e.message); }
+  try { draw(await read()); } catch (e) { /* the banner already says what failed */ }
+  $('undo').disabled = false;
+  scrollTo({ top: 0 });
+};
+
+read().then(rows => { draw(rows); showJob(rows.job[0]); })
+  .catch(e => { $('version').textContent = ''; banner('Could not read the module.', e.message); });
+</script>
+</body>
+</html>
