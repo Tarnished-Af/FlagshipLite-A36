@@ -37,7 +37,7 @@ Tested on the maintainer's phone with Hybrid Mount 6.3.0:
 | Feature | What you get |
 | --- | --- |
 | **Live blur** | Real-time blur in the notification shade, quick panel, PIN pad, app drawer, Recents and home screen edit |
-| **Samsung DeX** | A computer-like desktop on a wireless screen, with the phone as touchpad. Tested on a Windows laptop. [How to use it](#samsung-dex) |
+| **Samsung DeX** | A computer-like desktop on a wireless screen, with the phone as touchpad. Tested on a Redmi Fire TV and a Windows laptop. [How to use it](#samsung-dex) |
 | **Glass clock** | The lock screen clock blurs and tints what is behind it, also over a live wallpaper |
 | **Call Screening** | The caller hears the greeting on mobile and Wi-Fi calls |
 | **Photo Assist** | Generative edit, object eraser and AI selection, with the "edited with AI" record kept in the photo |
@@ -177,7 +177,7 @@ Changes take effect after a soft reboot, which you start yourself. Your choices 
 
 DeX shows a desktop with app windows on another screen, over Wi-Fi. The screen needs Miracast. DeX over a cable is not supported.
 
-1. Turn on Wi-Fi on the phone. On a Windows laptop, open the **Wireless Display** app; Windows offers it under **Settings > System > Projecting to this PC**. On a TV, open its screen mirroring input.
+1. Turn on Wi-Fi on the phone. On a Windows laptop, open the **Wireless Display** app; Windows offers it under **Settings > System > Projecting to this PC**. On a Fire TV, hold the **Home** button on the remote and choose **Mirroring**. On other TVs, open the screen mirroring input.
 2. Tap **DeX** in the quick panel or in the app drawer. The module installs this button after the soft reboot. If it is not in the quick panel, add it from the panel's edit screen. The module screen has a **Connect a screen** button too.
 3. Pick your screen in the list. The phone turns into a touchpad by itself. To open the touchpad again, tap **DeX**, then **Open touchpad**.
 
@@ -189,7 +189,7 @@ scrcpy --no-video --no-audio --mouse=uhid --keyboard=uhid
 
 Press **Alt** to get the mouse back.
 
-DeX has not been tested on a TV yet. If you try one, [tell us](https://github.com/Tarnished-Af/FlagshipLite-A36/issues/new) the model and whether it worked.
+Smart View still mirrors the normal phone screen; the DeX button opens the desktop. If you try another TV or monitor, [tell us](https://github.com/Tarnished-Af/FlagshipLite-A36/issues/new) the model and whether it worked.
 
 ## Separate module: A36 Optimiser
 

@@ -83,4 +83,4 @@
 - **Wireless only:** the module turns on wireless DeX. DeX over a cable is not supported.
 - **Laptop mouse in the Wireless Display window:** Windows offers a mouse, but Samsung's `libremotedisplay_wfd.so` accepts only the keyboard, and we found no setting for it. scrcpy with `--mouse=uhid --keyboard=uhid` works instead.
 - **Smart View during DeX:** One UI says that Smart View cannot be opened while DeX is in use.
-- **Not tested:** TVs, and other wireless screens than a Windows laptop.
+- **Not tested:** other wireless screens than a Redmi Fire TV and a Windows laptop.
