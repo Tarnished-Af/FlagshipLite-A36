@@ -121,6 +121,8 @@ Set **Umount modules = off** for these 8 apps, or they crash because they cannot
 
 Or turn off **Umount modules by default** in KernelSU's settings, which covers all apps without their own profile. Every app, including banking apps, can then see the modules.
 
+<img src="docs/images/umount-default.webp" alt="KernelSU settings with Umount modules by default switched off" width="420">
+
 ## Restarting the phone
 
 | | What happens | When |
