@@ -21,6 +21,10 @@ The repository and the release zip contain **no Samsung files**. You download th
 | :---: | :---: | :---: | :---: |
 | <img src="docs/images/glass-clock.webp" alt="Lock screen with a glass clock over a wallpaper" width="200"> | <img src="docs/images/quick-panel.webp" alt="Quick panel with live blur" width="200"> | <img src="docs/images/call-screening.webp" alt="Call Screening playing its greeting" width="200"> | <img src="docs/images/module-screen.webp" alt="Module screen with a switch for each feature" width="200"> |
 
+| Stretched glass clock | Always On Display | A36 Optimiser |
+| :---: | :---: | :---: |
+| <img src="docs/images/lock-screen.webp" alt="Lock screen with a tall glass clock over an anime wallpaper" width="200"> | <img src="docs/images/always-on.webp" alt="Always On Display with the wallpaper character on black" width="200"> | <img src="docs/images/optimiser.webp" alt="A36 Optimiser screen with its Optimise button and switches" width="200"> |
+
 ## What works
 
 Tested on the maintainer's phone with Hybrid Mount 6.3.0:
