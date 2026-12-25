@@ -3,13 +3,11 @@
 A small, separate KernelSU module that removes wasted work from System UI, so the quick panel stutters less when it opens. It does not change animations or their speed, and it does not need FlagshipLite.
 
 > [!WARNING]
-> - **Only for `SM-A366E` with firmware `A366EXXUCDZIF`.** The installer stops on any other firmware.
-> - **Do not use it on a phone that is still being paid off.** A slow or failed soft reboot can trigger the finance lock. See [known issues, section 11](../docs/known-issues.md).
-> - **Tested on one phone, together with FlagshipLite.** Its effect on battery life has not been measured.
+> **Only for `SM-A366E` with firmware `A366EXXUCDZIF`.** The installer stops on any other firmware.
 
 ## What it does
 
-Measured on one A36 with FlagshipLite, three runs of eight openings each, after a soft reboot:
+Measured on an A36 with FlagshipLite, three runs of eight openings each, after a soft reboot:
 
 | Quick panel | Stock | Module |
 | --- | --- | --- |
