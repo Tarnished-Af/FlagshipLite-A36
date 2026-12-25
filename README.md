@@ -69,6 +69,8 @@ Call Screening, Interpreter live audio and AI photo edits need **Live blur on**,
 
 DFRoot is temporary root. The bootloader stays locked, and a normal restart brings back the stock system until you run DFRoot again. More in [`docs/tested-on.md`](docs/tested-on.md).
 
+**Have another phone or firmware?** If you want FlagshipLite on it, [open an issue](https://github.com/Tarnished-Af/FlagshipLite-A36/issues/new) with your model and build number (**Settings > About phone > Software information**), and I can try to port it. That is not a promise: parts such as live blur are tied to one firmware. Please don't flash the current zip on an untested phone.
+
 ## Install
 
 > A first install on a freshly reset phone has not been tested. Back up your data first.
