@@ -16,17 +16,17 @@ The repository and the release zip contain **no Samsung files**. You download th
 
 ## Screenshots
 
-| Glass clock | Quick panel | Call Screening | Module screen |
+| Quick panel blur | Recents blur | App drawer blur | Home screen edit blur |
 | :---: | :---: | :---: | :---: |
-| <img src="docs/images/glass-clock.webp" alt="Lock screen with a glass clock over a wallpaper" width="200"> | <img src="docs/images/quick-panel.webp" alt="Quick panel with live blur" width="200"> | <img src="docs/images/call-screening.webp" alt="Call Screening playing its greeting" width="200"> | <img src="docs/images/module-screen.webp" alt="Module screen with a switch for each feature" width="200"> |
+| <img src="docs/images/quick-panel.webp" alt="Quick panel with live blur" width="200"> | <img src="docs/images/recents.webp" alt="Recent apps screen with live blur" width="200"> | <img src="docs/images/app-drawer.webp" alt="App drawer with live blur" width="200"> | <img src="docs/images/home-edit.webp" alt="Home screen edit with live blur" width="200"> |
 
-| Stretched glass clock | Always On Display | A36 Optimiser |
+| Glass clock | Stretched glass clock | Always On Display |
 | :---: | :---: | :---: |
-| <img src="docs/images/lock-screen.webp" alt="Lock screen with a tall glass clock over a sunset wallpaper" width="200"> | <img src="docs/images/always-on.webp" alt="Always On Display with the wallpaper character on black" width="200"> | <img src="docs/images/optimiser.webp" alt="A36 Optimiser screen with its Optimise button and switches" width="200"> |
+| <img src="docs/images/glass-clock.webp" alt="Lock screen with a glass clock over a wallpaper" width="200"> | <img src="docs/images/lock-screen.webp" alt="Lock screen with a tall glass clock over a sunset wallpaper" width="200"> | <img src="docs/images/always-on.webp" alt="Always On Display with the wallpaper character on black" width="200"> |
 
-| Recents | App drawer | Galaxy AI settings |
-| :---: | :---: | :---: |
-| <img src="docs/images/recents.webp" alt="Recent apps screen with live blur" width="200"> | <img src="docs/images/app-drawer.webp" alt="App drawer with live blur" width="200"> | <img src="docs/images/galaxy-ai.webp" alt="The Galaxy AI settings menu on the phone" width="200"> |
+| Call Screening | Galaxy AI settings | Module screen | A36 Optimiser |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/images/call-screening.webp" alt="Call Screening playing its greeting" width="200"> | <img src="docs/images/galaxy-ai.webp" alt="The Galaxy AI settings menu on the phone" width="200"> | <img src="docs/images/module-screen.webp" alt="Module screen with a switch for each feature" width="200"> | <img src="docs/images/optimiser.webp" alt="A36 Optimiser screen with its Optimise button and switches" width="200"> |
 
 The Galaxy AI menu also shows features that FlagshipLite may not add or that were not tested. [What works](#what-works) is the list to go by.
 
