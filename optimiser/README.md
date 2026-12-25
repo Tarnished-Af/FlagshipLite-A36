@@ -14,7 +14,7 @@ Open the module's screen in KernelSU Manager.
 
 | | What it does |
 | --- | --- |
-| **Optimise** | Asks Android to compile the most used code of your apps, so they can open faster, and turns off the extras below. About 10 minutes; you can leave the screen. |
+| **Optimise** | Asks Android to compile the most used code of your apps, so they can open faster, and turns off the extras below. The first run can take about 10 minutes; you can leave the screen. |
 | **Extras** | 9 apps for ads, app suggestions and usage reports, each with its own switch. |
 | **Wi-Fi** | Stops scanning for networks while Wi-Fi is off. |
 | **Background activity** | You choose which of your apps may not run in the background. They still open normally, but may not notify you. |
