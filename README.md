@@ -10,7 +10,6 @@ A KernelSU module that brings Galaxy S features to the Samsung Galaxy A36 5G: li
 
 > [!WARNING]
 > - **Only for `SM-A366E` with firmware `A366EXXUCDZIF`** (One UI 9, Android 17). The blur code is made for this exact build.
-> - **Do not use it on a phone that is still being paid off** (for example Samsung Finance+). A soft reboot can trigger the finance lock. See [known issues, section 11](docs/known-issues.md).
 > - **Use Hybrid Mount in OverlayFS mode, not Magic Mount.** Magic Mount makes the phone start very slowly.
 
 The repository and the release zip contain **no Samsung files**. You download the Samsung apps yourself, and the module checks each one before using it.

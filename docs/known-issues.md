@@ -72,9 +72,8 @@
 
 - **Status:** fixed by the switch in the first soft reboot tested; the message did not appear.
 
-## 11. Finance Lock (Knox Guard) After a Soft Reboot
-- **Do not use this module on a phone that is still being paid off** (Samsung Finance+, or any other seller that uses Knox Guard).
+## 11. Phone Lock (Knox Guard) After a Soft Reboot
 - **Symptom:** on 24 December 2026, after a soft reboot with 2.0.0-dev21, the phone was locked with "Your phone is locked because Device Services was uninstalled without authorisation".
 - **What the log shows:** the app (`com.samsung.android.kgclient`) was installed and enabled. The Knox Guard hardware service took 63 seconds to answer, and the lock was set within a second of the answer. At the soft reboot before, the same check passed. The likely reason is the busy `init` of section 10. A recorder for `init` was running at the time and may have made it slower.
-- **What helped:** one normal restart (`adb reboot`), which starts the original system without root or module. The lock was gone. This is a single case; if the lock stays, contact the finance company.
-- **Status:** with Hybrid Mount the start is fast again (section 10) and the lock did not come back in the first test. A financed phone still carries a risk that we cannot rule out.
+- **What helped:** one normal restart (`adb reboot`), which starts the original system without root or module. The lock was gone. This is a single case; if the lock stays, contact whoever manages the lock.
+- **Status:** with Hybrid Mount the start is fast again (section 10) and the lock did not come back in the first test.

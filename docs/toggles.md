@@ -68,7 +68,7 @@ These steps have not been tested on a freshly reset phone. The setup screens may
 
 Before the reset, keep these on your PC: the module zip, the 8 Samsung APKs (with a `--no-apks` zip), and the DFRoot, KernelSU Manager and Hybrid Mount files. Make sure you know your Google and Samsung account passwords; the phone can ask for them after the reset.
 
-1. Finish the phone's setup with internet on, and keep the firmware at `A366EXXUCDZIF`. Turn off automatic system updates. On a financed phone, wait until the finance app has set itself up, and read [`known-issues.md`](known-issues.md), section 11.
+1. Finish the phone's setup with internet on, and keep the firmware at `A366EXXUCDZIF`. Turn off automatic system updates.
 2. Copy the module zip and all APKs to the phone's Download folder first. The module takes the APKs from there while it is being flashed, so one soft reboot is enough.
 3. In DFRoot set **Automatic soft reboot** and **Start on Boot** to off, then tap **Run**.
 4. In KernelSU Manager install Hybrid Mount and choose **OverlayFS**, not Magic. Then flash the module zip. Everything is on by default.
