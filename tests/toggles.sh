@@ -285,6 +285,23 @@ P
     die "$NAME: unexpected package command"
   fi
   ok "$NAME: switching features runs no other package command"
+
+  # Samsung DeX: the picker first, then the touchpad once a screen is connected.
+  mv "$R/bin/dumpsys" "$R/bin/dumpsys.apps"
+  printf '#!/bin/sh\ncat "%s/display"\n' "$R" > "$R/bin/dumpsys"; chmod +x "$R/bin/dumpsys"
+  echo '    mBaseDisplayInfo=DisplayInfo{"TV", displayId 6, FLAG_WIFI_DISPLAY}' > "$R/display"
+  export A36FF_DEX_POLL=0.1 A36FF_DEX_SETTLE=0
+  rm -f "$M/.booted"; ff dex >/dev/null 2>&1 && die "$NAME: DeX opened while it is off"
+  ff booted; : > "$CALLS"
+  ff dex touchpad 2>/dev/null && die "$NAME: touchpad opened without a DeX screen"
+  ff dex >/dev/null; sleep 0.5
+  [ "$(grep -c . "$CALLS")" = 1 ] && grep -q ConnectivityDialogHostActivity "$CALLS" || die "$NAME: DeX picker"
+  echo '    mBaseDisplayInfo=DisplayInfo{"TV", displayId 7, FLAG_WIRELESS_DEX_DISPLAY}' > "$R/display"
+  i=0; while [ "$i" -lt 50 ] && ! grep -q TouchpadActivity "$CALLS"; do sleep 0.1; i=$((i + 1)); done
+  ff dex touchpad
+  [ "$(grep -c TouchpadActivity "$CALLS")" = 2 ] || die "$NAME: DeX touchpad"
+  mv "$R/bin/dumpsys.apps" "$R/bin/dumpsys"
+  ok "$NAME: DeX opens the picker, then the touchpad once a screen is connected"
 }
 
 # The shells run side by side; each works in its own folder.

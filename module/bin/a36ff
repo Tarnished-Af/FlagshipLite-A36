@@ -98,7 +98,7 @@ label() {
   chown 0:0 "$2" && chcon "u:object_r:$1:s0" "$2" || abort "cannot set owner or SELinux label on $2"
 }
 
-# Write the 36-key patch for a set of features. Keys of features that are off
+# Write the 37-key patch for a set of features. Keys of features that are off
 # get their stock value back, so the result never depends on what the input
 # file already contained.
 make_flag_patch() {
@@ -493,6 +493,47 @@ cmd_check() {
   return "$_bad"
 }
 
+# --- Samsung DeX -----------------------------------------------------------
+# Samsung's Quick Settings tile refuses this phone, but its device picker and
+# touchpad are both there, so open them directly.
+DEX_PICKER=com.sec.android.app.launcher/com.sec.android.desktopmode.activity.connectivity.ConnectivityDialogHostActivity
+DEX_TOUCHPAD=com.android.systemui/com.android.systemui.dextouchpad.activity.TouchpadActivity
+
+# am reports some failures only in its text, so check that too.
+open_screen() {
+  _msg=$(am start --display 0 -n "$1" 2>&1) || abort "$_msg"
+  case "$_msg" in *Error*) abort "$_msg" ;; esac
+}
+dex_showing() { dumpsys display 2>/dev/null | grep -q 'mBaseDisplayInfo=.*FLAG_WIRELESS_DEX_DISPLAY'; }
+
+cmd_dex() {
+  has "$(read_state .booted)" dex || abort "turn on Samsung DeX and soft reboot first"
+  case "${1:-connect}" in
+    touchpad)
+      dex_showing || abort "connect a screen first"
+      open_screen "$DEX_TOUCHPAD"
+      ;;
+    connect)
+      open_screen "$DEX_PICKER"
+      dex_showing && return
+      # Detached, so the module screen does not wait for it.
+      sh "$SELF_DIR/a36ff" dex wait </dev/null >/dev/null 2>&1 &
+      echo "Pick your screen in the list. The touchpad opens by itself."
+      ;;
+    wait)
+      # Up to two minutes to pick a screen and connect.
+      _i=0
+      while [ "$_i" -lt 60 ]; do
+        if dex_showing; then sleep "${A36FF_DEX_SETTLE:-3}"; open_screen "$DEX_TOUCHPAD"; return; fi
+        sleep "${A36FF_DEX_POLL:-2}"
+        _i=$((_i + 1))
+      done
+      return 1
+      ;;
+    *) abort "use: a36ff dex [connect|touchpad]" ;;
+  esac
+}
+
 usage() {
   cat <<'USAGE'
 Usage: a36ff <command>
@@ -505,6 +546,7 @@ Usage: a36ff <command>
   files                    list the files that are still missing
   import                   add missing files from the Download folder
   check                    compare the running system with your choices
+  dex [connect|touchpad]   pick a screen for Samsung DeX, or open its touchpad
   json                     state for the module screen
 Changes take effect after a soft reboot, which you start yourself.
 USAGE
@@ -539,6 +581,7 @@ case "$CMD" in
   files) cmd_files ;;
   import) cmd_apply ;;
   install) cmd_install "${1:-}" ;;
+  dex) cmd_dex "${1:-}" ;;
   # Internal, called by boot-completed.sh.
   apps) cmd_apps ;;
   booted) cp "$MOD/.applied" "$MOD/.booted" && prune_old ;;

@@ -174,6 +174,18 @@ function appRow(f) {
   return box;
 }
 
+function dexRow() {
+  const box = el('div', 'app');
+  const open = (label, cls, command) => {
+    const b = el('button', cls, label);
+    b.onclick = () => run(command).then(out => banner(out.trim()))
+      .catch(e => { banner('Could not open it.', e.message); scrollTo({ top: 0 }); });
+    return b;
+  };
+  box.append(open('Connect a screen', '', 'dex connect'), open('Open touchpad', 'plain', 'dex touchpad'));
+  return box;
+}
+
 async function refresh() {
   const keep = wanted;
   try { await load(); wanted = keep; draw(); }
@@ -211,6 +223,7 @@ function draw() {
     item.append(row);
     if (waiting) item.append(filesRow(f));
     if (f.app && f.on) item.append(appRow(f));
+    if (f.id === 'dex' && f.running) item.append(dexRow());
     return item;
   }));
   const apps = state.features.filter(f => f.applied).flatMap(f => f.umount.split(' ').filter(Boolean));
