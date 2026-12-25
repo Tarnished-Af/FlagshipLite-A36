@@ -1,6 +1,7 @@
 *.apk
 *.so
 !native/prebuilt/*.so
+!native/prebuilt/DexButton.apk
 *.zip
 *.tflite
 *.img

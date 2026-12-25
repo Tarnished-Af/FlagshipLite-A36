@@ -38,6 +38,13 @@ fi
 # Install or remove the apps that live in /data, to match the chosen features.
 sh "$MODDIR/bin/a36ff" apps 2>&1 | while IFS= read -r LINE; do note "$LINE"; done
 
+# A soft reboot leaves an old watcher running.
+pkill -f "$MODDIR/bin/dex-watch.sh" 2>/dev/null
+if enabled dex; then
+  setsid sh "$MODDIR/bin/dex-watch.sh" </dev/null >/dev/null 2>&1 &
+  note "DeX watcher started"
+fi
+
 # Grant missing runtime permissions (e.g. after cold-reboot reinstall of overlaid priv-apps).
 grant_if_missing() {
   [ -n "$2" ] && [ -n "$(pm path "$1" 2>/dev/null)" ] || return 0

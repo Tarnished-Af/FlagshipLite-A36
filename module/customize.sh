@@ -20,7 +20,7 @@ fi
   ui_print "! Live blur only works on A366EXXUCDZIF. Turn it off on this firmware."
 
 set_perm_recursive "$MODPATH" 0 0 0755 0644
-for _s in action.sh boot-completed.sh uninstall.sh bin/a36ff; do
+for _s in action.sh boot-completed.sh uninstall.sh bin/a36ff bin/dex-watch.sh; do
   set_perm "$MODPATH/$_s" 0 0 0755
 done
 

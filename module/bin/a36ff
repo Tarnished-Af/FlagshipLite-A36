@@ -269,7 +269,7 @@ app_state() {
   fi
 }
 
-# Needs app_of first. Never downgrades.
+# install_app <feature>. Needs app_of first. Never downgrades.
 install_app() {
   app_ready && return 0
   _apk=$(app_file) || { echo "$A_NAME is not installed. Put its APK in Download, then tap Install."; return 1; }
@@ -282,11 +282,16 @@ install_app() {
   if [ "$_free" -lt $((A_SIZE / 1024 + 1048576)) ]; then
     echo "$A_NAME needs more free storage: $((A_SIZE / 1048576 + 1024)) MB."; return 1
   fi
+  _had=$(installed_code "$A_PKG")
   # Some builds refuse a file from another process, so fall back to a pipe.
   _msg=$(pm install -r -S "$A_SIZE" < "$_apk" 2>&1) \
     || _msg=$(cat "$_apk" | pm install -r -S "$A_SIZE" 2>&1) \
     || { echo "$A_NAME could not be installed: $_msg"; return 1; }
   echo "Installed $A_NAME."
+  # Put the button in the quick panel once. If it is refused or removed, leave it.
+  if [ "$1" = dex ] && [ -z "$_had" ]; then
+    cmd statusbar add-tile "$A_PKG/.DexTile" 2>&1 | cat
+  fi
 }
 
 remove_app() {
@@ -313,7 +318,7 @@ cmd_apps() {
   _rc=0
   for _f in $(read_state .applied); do
     app_of "$_f" || continue
-    install_app || _rc=1
+    install_app "$_f" || _rc=1
   done
   return "$_rc"
 }
@@ -321,7 +326,7 @@ cmd_apps() {
 cmd_install() {
   app_of "$1" || abort "$1 has no separate app"
   applied_on "$1" || abort "turn $1 on first"
-  install_app
+  install_app "$1"
 }
 
 # Remember which apps to remove: only features the user just switched off, so
@@ -494,8 +499,8 @@ cmd_check() {
 }
 
 # --- Samsung DeX -----------------------------------------------------------
-# Samsung's Quick Settings tile refuses this phone, but its device picker and
-# touchpad are both there, so open them directly.
+# SystemUI always hides Samsung's own DeX tile on this phone, but the list of
+# screens and the touchpad are both there, so open them directly.
 DEX_PICKER=com.sec.android.app.launcher/com.sec.android.desktopmode.activity.connectivity.ConnectivityDialogHostActivity
 DEX_TOUCHPAD=com.android.systemui/com.android.systemui.dextouchpad.activity.TouchpadActivity
 
@@ -521,9 +526,10 @@ cmd_dex() {
       echo "Pick your screen in the list. The touchpad opens by itself."
       ;;
     wait)
-      # Up to two minutes to pick a screen and connect.
+      # Up to two minutes to pick a screen and connect. Only the newest one waits.
+      echo $$ > "$MOD/.dexwait"
       _i=0
-      while [ "$_i" -lt 60 ]; do
+      while [ "$_i" -lt 60 ] && [ "$(read_state .dexwait)" = $$ ]; do
         if dex_showing; then sleep "${A36FF_DEX_SETTLE:-3}"; open_screen "$DEX_TOUCHPAD"; return; fi
         sleep "${A36FF_DEX_POLL:-2}"
         _i=$((_i + 1))

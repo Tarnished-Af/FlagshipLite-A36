@@ -400,6 +400,18 @@
       "size": 111672,
       "sha256": "43a82edca7721f5711402736e49f46d5b29f1126799154a0068cb84152a946a9",
       "source": "native/a36blur (our own code and LLVM compiler-rt builtins)"
+    },
+    {
+      "path": "assets/apks/DexButton_1.0.apk",
+      "feature": "dex",
+      "file": "native/prebuilt/DexButton.apk",
+      "package": "io.github.tarnishedaf.dexbutton",
+      "versionName": "1.0",
+      "versionCode": 1,
+      "name": "DeX button",
+      "size": 16987,
+      "sha256": "eebeaa87888b3ef425a5c6a195754d8e18e6853c7d47121a440540a9afb74d3a",
+      "source": "native/dexbutton (our own code)"
     }
   ]
 }

@@ -69,7 +69,7 @@ python3 - "$W" "$ZIP" <<'P'
 import glob, sys, zipfile
 full = {i.filename: i.CRC for i in zipfile.ZipFile(sys.argv[2]).infolist()}
 code = {i.filename: i.CRC for i in zipfile.ZipFile(glob.glob(f"{sys.argv[1]}/out2/*code-only.zip")[0]).infolist()}
-assert [n for n in code if n.endswith((".apk", ".so"))] == ["payload/system/lib64/libcompiler_rt.so"]  # our own
+assert [n for n in code if n.endswith((".apk", ".so"))] == ["payload/system/lib64/libcompiler_rt.so", "assets/apks/DexButton_1.0.apk"]  # our own
 missing = {n for n in full if n not in code}
 assert len(missing) == 7 + 4, missing            # APKs, MediaSearch libraries
 P
@@ -136,9 +136,9 @@ case "\$*" in
 esac
 exit 0
 T
-  printf '#!/bin/sh\necho "am $*" >> "%s"\n' "$CALLS" > "$R/bin/am"
+  for t in am cmd; do printf '#!/bin/sh\necho "%s $*" >> "%s"\n' $t "$CALLS" > "$R/bin/$t"; done
   printf '#!/bin/sh\necho "    versionCode=$(cat "%s/code-$2" 2>/dev/null) minSdk=33"\n' "$R" > "$R/bin/dumpsys"
-  chmod +x "$R/bin/pm" "$R/bin/am" "$R/bin/dumpsys"
+  chmod +x "$R/bin/pm" "$R/bin/am" "$R/bin/cmd" "$R/bin/dumpsys"
   mkdir -p "$R/dl"
   ff() {
     PATH="$R/bin:$PATH" A36FF_SHELL=1 A36FF_NO_LABEL=1 A36FF_FLUSH_WAIT=0 A36FF_BOOT_ID="$R/boot" \
@@ -220,7 +220,7 @@ P
   ok "$NAME: check finds files that should not be there"
 
   # Apps in /data. The model is not bundled, so it must come from Download.
-  PE=com.sec.android.mimage.photoretouching; LM=com.samsung.android.offline.languagemodel
+  PE=com.sec.android.mimage.photoretouching; LM=com.samsung.android.offline.languagemodel; DB=io.github.tarnishedaf.dexbutton
   # shellcheck disable=SC2086
   ff on $ALL >/dev/null; rm -f "$M/.remove"; mv "$CALLS" "$CALLS.apps"; : > "$CALLS"
   if ff apps > "$R/a"; then die "$NAME: missing model not reported"; fi
@@ -232,7 +232,8 @@ P
   rm "$R/dl/bad.apk"; cp "$LMF" "$R/dl/renamed (1).apk"
   ff install offline_llm | grep -q '^Installed OfflineLanguageModel' || die "$NAME: install from Download"
   [ "$(cat "$R/app-size")" = "$(wc -c < "$LMF" | tr -d ' ')" ] || die "$NAME: wrong file installed"
-  echo 390916100 > "$R/code-$PE"; echo 400119000 > "$R/code-$LM"; : > "$CALLS"
+  grep -q "^cmd statusbar add-tile $DB/.DexTile" "$CALLS" || die "$NAME: DeX button not added"
+  echo 390916100 > "$R/code-$PE"; echo 1 > "$R/code-$DB"; echo 400119000 > "$R/code-$LM"; : > "$CALLS"
   ff apps; grep -q '^pm install' "$CALLS" && die "$NAME: reinstalled a current app"
   ok "$NAME: apps install once, by size and checksum, under any file name"
 

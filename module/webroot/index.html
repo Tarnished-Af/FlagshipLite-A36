@@ -127,7 +127,7 @@ function showBar() {
 }
 
 const APP_TEXT = {
-  installed: a => a.name + ' is installed.',
+  installed: a => a.name + ' is installed.' + (a.name.startsWith('DeX') ? ' Add it from the quick panel\'s edit screen if it is not there.' : ''),
   found: a => a.name + ' was found and installs after the next soft reboot.',
   missing: a => a.name + ', ' + megabytes(a.size) + ', is not installed.'
 };

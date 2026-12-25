@@ -1,6 +1,6 @@
 # Notice
 
-This repository contains no Samsung software, APKs, or proprietary binaries.
+This repository contains no Samsung software, Samsung APKs or proprietary binaries.
 Samsung and Galaxy are trademarks of Samsung Electronics Co., Ltd. This project is not affiliated with or endorsed by Samsung Electronics.
 
 ## Credits
@@ -26,3 +26,5 @@ Samsung and Galaxy are trademarks of Samsung Electronics Co., Ltd. This project 
 
 The live blur file `native/prebuilt/libcompiler_rt.so` contains our own code and the builtins from
 LLVM compiler-rt (Apache-2.0 with LLVM exception). `native/include/jni.h` is from AOSP (Apache-2.0).
+
+`native/prebuilt/DexButton.apk` is our own app, built from `native/dexbutton`.

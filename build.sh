@@ -248,6 +248,10 @@ for _e in apks_spec:
         _name = f"{_file.split('_')[0]} {_e['versionName']}"
         app_rows.append([_e["feature"], _e["package"], str(_e["versionCode"]), _name, _file, str(_e["size"]), _e["sha256"].lower(), download_page(_e)])
 
+for _e in own_spec:
+    if "package" in _e:
+        app_rows.append([_e["feature"], _e["package"], str(_e["versionCode"]), f"{_e['name']} {_e['versionName']}", os.path.basename(_e["path"]), str(_e["size"]), _e["sha256"].lower(), ""])
+
 # Files the module can take from the phone's Download folder if the zip lacks them.
 need_rows = []
 apk_path_of = {_e["package"]: _e.get("module_path") or _e["path"] for _e in apks_spec}
