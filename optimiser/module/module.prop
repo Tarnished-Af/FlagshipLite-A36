@@ -1,0 +1,6 @@
+id=a36_quick_panel
+name=A36 Optimiser
+version=1.1
+versionCode=11
+author=Tarnished-Af
+description=Less stutter when the quick panel opens, and a screen to optimise your apps with one tap. After DFRoot, soft reboot once. Switches itself off if a start fails or Android is updated.

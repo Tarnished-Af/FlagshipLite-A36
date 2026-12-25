@@ -6,7 +6,7 @@
 
 A KernelSU module that brings Galaxy S features to the Samsung Galaxy A36 5G: live blur, Galaxy AI, Call Screening, Now Brief and smoother animations. Every feature has its own switch.
 
-**Version 2.0.0** · by **Tarnished-Af** · [Download](https://github.com/Tarnished-Af/FlagshipLite-A36/releases) · [Install](#install) · [Known issues](#known-issues)
+**Version 2.0.2** · by **Tarnished-Af** · [Download](https://github.com/Tarnished-Af/FlagshipLite-A36/releases) · [Install](#install) · [Known issues](#known-issues)
 
 > [!WARNING]
 > - **Only for `SM-A366E` with firmware `A366EXXUCDZIF`** (One UI 9, Android 17). The blur code is made for this exact build.
@@ -23,11 +23,11 @@ The repository and the release zip contain **no Samsung files**. You download th
 
 ## What works
 
-Tested on the maintainer's phone with 2.0.0 code and Hybrid Mount 6.3.0:
+Tested on the maintainer's phone with Hybrid Mount 6.3.0:
 
 | Feature | What you get |
 | --- | --- |
-| **Live blur** | Real-time blur in the notification shade, quick panel, PIN pad and home screen edit |
+| **Live blur** | Real-time blur in the notification shade, quick panel, PIN pad, app drawer, Recents and home screen edit |
 | **Glass clock** | The lock screen clock blurs and tints what is behind it, also over a live wallpaper |
 | **Call Screening** | The caller hears the greeting on mobile and Wi-Fi calls |
 | **Photo Assist** | Generative edit, object eraser and AI selection, with the "edited with AI" record kept in the photo |
@@ -138,9 +138,14 @@ su -c "$F check"      # after the soft reboot: does the phone match your choices
 
 Changes take effect after a soft reboot, which you start yourself. Your choices survive updates. Turning some features off also deletes the data of their app; see [`docs/toggles.md`](docs/toggles.md).
 
+## Separate module: A36 Optimiser
+
+[`optimiser`](optimiser/README.md) is a small extra module that makes the quick panel stutter less and optimises your apps with one tap. Its zip is in the same [release](https://github.com/Tarnished-Af/FlagshipLite-A36/releases) as FlagshipLite, and you flash it separately. It does not need FlagshipLite and only fits the same phone and firmware.
+
 ## Known issues
 
-- **Big clock:** it is invisible for a moment while it stretches after waking.
+- **Big clock:** on the first wake after a soft reboot it can still be invisible for a moment while it stretches.
+- **Good Lock Home Up:** keep **Background blur control** off, or the home screen blur is weakened twice.
 - **Glass clock on a live wallpaper:** its colors follow about half a second behind.
 - **Blur look:** small differences from Galaxy S phones remain.
 - **Call Screening button:** soon after a soft reboot a call may offer only Text Call.

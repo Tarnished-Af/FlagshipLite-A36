@@ -1,6 +1,6 @@
 # Tested Device & Environment
 
-Module version 2.0.0, tested on 24 December 2026. Its code is the same as 2.0.0-dev21, the build that ran on the phone; only the version number differs.
+Module version 2.0.2, 25 December 2026. Its code is the same as 2.0.2-dev1, the build that ran on the phone; only the version number differs. What was checked in each build is in [`phone-tests.md`](phone-tests.md).
 
 | Component | Tested Configuration |
 | --- | --- |
