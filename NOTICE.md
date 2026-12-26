@@ -12,7 +12,7 @@ Samsung and Galaxy are trademarks of Samsung Electronics Co., Ltd. This project 
 - All five module scripts (`module/action.sh`, `module/boot-completed.sh`, `module/customize.sh`, `module/module.prop`, `module/uninstall.sh`) are written for this project. Compared with the upstream `v1.0.7` files, they define no functions or variables with the same names, apart from the standard module-template variable `MODDIR`. The only identical lines are generic shell syntax and three standard module-template or API lines (`MODDIR=${0%/*}`, and in `customize.sh` the payload-exists check and one `set_perm_recursive` call).
 - Releases up to and including v1.11.2 shipped an earlier `action.sh` derived from upstream; it was rewritten for v1.11.3.
 - `module/features/live_blur.system.prop` has the same 5 property lines as the upstream `system.prop`. The upstream `v1.0.7` archive (`a36toflagshipdev10007.zip`) does not include a `LICENSE` file.
-- The MIT license in this repository applies to the original contributions of Tarnished-Af.
+- The GNU General Public License v3.0 (`LICENSE`) applies to the original contributions of Tarnished-Af (versions up to v2.1.0 were released under the MIT license).
 
 ## Permission XML files
 
