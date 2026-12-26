@@ -66,6 +66,7 @@ Version 2.0.0 no longer uses any of these Galaxy S25 Ultra libraries.
 - **2.1.0-dev2:** Samsung DeX on a Windows laptop: **Connect a screen** on the module screen opens Samsung's list, and picking the laptop starts DeX. Apps open in windows and the touchpad works.
 - **2.1.0-dev3:** the DeX button works and the touchpad opens by itself after connecting. The laptop's keyboard types in DeX, and scrcpy passes on its mouse and keyboard. DeX also works with Android's freeform windows setting (`enable_freeform_support`) removed. DeX also works on a Redmi Fire TV, and Smart View still mirrors the normal phone screen there. Not tested: turning DeX off again.
 - **2.1.0:** same code as 2.1.0-dev3; only the version number differs.
+- **2.1.0 after a normal restart without root:** the DeX button and the screen list still work, but the touchpad does not open.
 - **2.0.0-dev:** flash over 1.11.2, and turning Animations, Live blur and Now Brief off, passed.
 
 ## Summary
