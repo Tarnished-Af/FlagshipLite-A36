@@ -30,6 +30,12 @@ The repository and the release zip contain **no Samsung files**. You download th
 
 The Galaxy AI menu also shows features that FlagshipLite may not add or that were not tested. [What works](#what-works) is the list to go by.
 
+### Wireless DeX working
+
+<img src="docs/images/wireless-dex.jpg" alt="Wireless Samsung DeX desktop with taskbar, app icons and a blurred folder" width="100%">
+
+Wireless Samsung DeX cast from the A36 to an external screen, with live blur. Setup steps are under [Samsung DeX](#samsung-dex).
+
 ## What works
 
 Tested on the maintainer's phone with Hybrid Mount 6.3.0:
