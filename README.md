@@ -198,7 +198,7 @@ Smart View still mirrors the normal phone screen; the DeX button opens the deskt
 ## Known issues
 
 - **Big clock:** on the first wake after a soft reboot it can still be invisible for a moment while it stretches.
-- **Samsung DeX:** use the module's own **DeX** button. Samsung's own quick panel button stays hidden on this phone. After a normal restart, DeX needs root and the module again.
+- **Samsung DeX:** use the module's own **DeX** button. Samsung's own quick panel button stays hidden on this phone. After a normal restart, the DeX button and the screen list still work, but the touchpad needs root and the module again.
 - **Good Lock Home Up:** keep **Background blur control** off, or the home screen blur is weakened twice.
 - **Glass clock on a live wallpaper:** its colors follow about half a second behind.
 - **Blur look:** small differences from Galaxy S phones remain.
